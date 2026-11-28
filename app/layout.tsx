@@ -1,0 +1,44 @@
+import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "ميكروفيلم · لوحة تحكم القناة",
+  description:
+    "أرقام قناة ميكروفيلم: المشاهدات وساعات المشاهدة والمشتركين، التقدم نحو الربح، مواضيع النهارده، الفيديوهات، والمنافسين.",
+  applicationName: "MicroFilm Dashboard",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f3f4fa" },
+    { media: "(prefers-color-scheme: dark)", color: "#07080c" },
+  ],
+};
+
+const THEME_SCRIPT = `(function(){try{var m=document.cookie.match(/(?:^|; )theme=(light|dark)/);if(m){if(m[1]==='dark'){document.documentElement.classList.add('dark')}}else if(window.matchMedia('(prefers-color-scheme: dark)').matches){document.documentElement.classList.add('dark')}}catch(e){}})();`;
+
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const jar = await cookies();
+  const lang = jar.get("lang")?.value === "en" ? "en" : "ar";
+  const theme = jar.get("theme")?.value;
+  const serverDark = theme === "dark";
+
+  return (
+    <html
+      lang={lang}
+      dir={lang === "ar" ? "rtl" : "ltr"}
+      className={serverDark ? "dark" : undefined}
+      suppressHydrationWarning
+    >
+      <head>
+        {theme === "light" || theme === "dark" ? null : (
+          <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        )}
+      </head>
+      <body className="min-h-dvh antialiased">{children}</body>
+    </html>
+  );
+}
