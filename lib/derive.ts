@@ -21,6 +21,13 @@ export function hoursTarget(data: DashboardData): { value: number | null; estima
   return { value: null, estimated: true };
 }
 
+/** 28-day pace for monetization: long-form hours only when known, otherwise total (flagged). */
+export function paceHours(data: DashboardData): { value: number | null; longForm: boolean } {
+  const long = data.metrics.hoursLong28 ?? null;
+  if (long !== null) return { value: long, longForm: true };
+  return { value: data.metrics.hours28, longForm: false };
+}
+
 export function paceNeeded(hours: number): number {
   return Math.round((hours / PERIODS_PER_YEAR) * 10) / 10;
 }

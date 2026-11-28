@@ -12,6 +12,7 @@ import {
   FULL_HOURS,
   FULL_SUBS,
   hoursTarget,
+  paceHours,
   monthsToTarget,
   paceNeeded,
 } from "@/lib/derive";
@@ -69,7 +70,8 @@ function Requirement({
 export function Monetization({ data, lang, t }: { data: DashboardData; lang: Lang; t: Translate }) {
   const subs = data.metrics.subscribers;
   const hours = hoursTarget(data);
-  const pace = data.metrics.hours28;
+  const paceInfo = paceHours(data);
+  const pace = paceInfo.value;
   const uploads = data.videos.length;
   const neededFull = paceNeeded(FULL_HOURS);
   const neededEarly = paceNeeded(EARLY_HOURS);

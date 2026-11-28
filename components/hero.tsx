@@ -3,7 +3,7 @@
 import { Check, Clock, Sparkles, Target, Users } from "lucide-react";
 import { ProgressRing } from "@/components/progress-ring";
 import { fmtHours, fmtMultiplier, fmtNumber, fmtPercent } from "@/lib/format";
-import { FULL_HOURS, FULL_SUBS, hoursTarget } from "@/lib/derive";
+import { FULL_HOURS, FULL_SUBS, hoursTarget, paceHours } from "@/lib/derive";
 import type { Lang, Translate } from "@/lib/i18n";
 import type { DashboardData } from "@/lib/parse";
 
@@ -13,7 +13,7 @@ export function Hero({ data, lang, t }: { data: DashboardData; lang: Lang; t: Tr
   const hoursProgress = hours.value !== null ? Math.min(1, hours.value / FULL_HOURS) : 0;
   const subsProgress = subs !== null ? Math.min(1, subs / FULL_SUBS) : 0;
   const remaining = hours.value !== null ? Math.max(0, FULL_HOURS - hours.value) : null;
-  const pace = data.metrics.hours28;
+  const pace = paceHours(data).value;
 
   return (
     <section className="relative overflow-hidden rounded-3xl border border-border/80 bg-card p-5 shadow-[0_20px_60px_-40px_rgba(16,18,28,0.5)] sm:p-7">

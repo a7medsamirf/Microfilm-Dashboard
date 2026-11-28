@@ -13,7 +13,7 @@ type MetricKey = keyof Omit<LogRow, "date" | "dateISO">;
 
 const CARDS: Array<{
   key: MetricKey;
-  metric: "views28" | "hours28" | "subscribers" | "views48";
+  metric: "views28" | "hoursLong28" | "subscribers" | "views48";
   label: keyof Dict;
   sub: keyof Dict;
   color: string;
@@ -21,7 +21,7 @@ const CARDS: Array<{
   hours?: boolean;
 }> = [
   { key: "views28", metric: "views28", label: "kpi.views28", sub: "kpi.views28.sub", color: "#6366f1", Icon: Eye },
-  { key: "hours28", metric: "hours28", label: "kpi.hours28", sub: "kpi.hours28.sub", color: "#8b5cf6", Icon: Clock, hours: true },
+  { key: "hoursLong28", metric: "hoursLong28", label: "kpi.hours28", sub: "kpi.hours28.sub", color: "#8b5cf6", Icon: Clock, hours: true },
   { key: "subscribers", metric: "subscribers", label: "kpi.subs", sub: "kpi.subs.sub", color: "#10b981", Icon: Users },
   { key: "views48", metric: "views48", label: "kpi.views48", sub: "kpi.views48.sub", color: "#f59e0b", Icon: Eye },
 ];
@@ -30,7 +30,7 @@ export function KpiGrid({ data, lang, t }: { data: DashboardData; lang: Lang; t:
   return (
     <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
       {CARDS.map((card, index) => {
-        const value = data.metrics[card.metric];
+        const value = card.metric === "hoursLong28" ? (data.metrics.hoursLong28 ?? data.metrics.hours28) : data.metrics[card.metric];
         const delta = deltaOf(data.log, card.key);
         const trend = series(data.log, card.key);
         const formatted = card.hours ? fmtHours(value, lang) : fmtNumber(value, lang);

@@ -17,7 +17,7 @@ type MetricKey = keyof Omit<LogRow, "date" | "dateISO">;
 const METRICS = [
   { key: "subscribers", label: "trends.subs", color: "#10b981" },
   { key: "views28", label: "trends.views", color: "#6366f1" },
-  { key: "hours28", label: "trends.hours", color: "#8b5cf6" },
+  { key: "hoursLong28", label: "trends.hours", color: "#8b5cf6" },
   { key: "views48", label: "trends.v48", color: "#f59e0b" },
 ] as const satisfies ReadonlyArray<{ key: MetricKey; label: keyof Dict; color: string }>;
 
@@ -50,7 +50,7 @@ export function Trends({
     return {
       subscribers: make("subscribers"),
       views28: make("views28"),
-      hours28: make("hours28"),
+      hoursLong28: make("hoursLong28"),
       views48: make("views48"),
     };
   }, [log, lang]);
@@ -59,7 +59,7 @@ export function Trends({
     () => ({
       subscribers: (value: number) => fmtNumber(value, lang),
       views28: (value: number) => fmtNumber(value, lang),
-      hours28: (value: number) => fmtHours(value, lang),
+      hoursLong28: (value: number) => fmtHours(value, lang),
       views48: (value: number) => fmtNumber(value, lang),
     }),
     [lang],
@@ -151,7 +151,7 @@ export function Trends({
                             </span>
                           </TableCell>
                           <TableCell className="num text-end text-xs">{fmtNumber(row.views28, lang)}</TableCell>
-                          <TableCell className="num text-end text-xs">{fmtHours(row.hours28, lang)}</TableCell>
+                          <TableCell className="num text-end text-xs">{fmtHours(row.hoursLong28 ?? row.hours28, lang)}</TableCell>
                           <TableCell className="num pe-0 text-end text-xs">{fmtNumber(row.views48, lang)}</TableCell>
                         </TableRow>
                       );

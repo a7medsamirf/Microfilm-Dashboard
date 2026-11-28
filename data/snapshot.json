@@ -7,7 +7,8 @@
     "shortsViews": 11300,
     "longViews": 4800,
     "longCtr": 0.068,
-    "updatedAt": "2026-11-28 09:14"
+    "updatedAt": "2026-11-28 09:14",
+    "hoursLong28": 128.5
   },
   "thresholds": [
     {
@@ -22,33 +23,33 @@
       "key": "hours_12m",
       "labelAr": "ساعات المشاهدة آخر 12 شهر (أدخلها يدويًا من الاستوديو)",
       "labelEn": "Watch hours, last 12 months",
-      "current": null,
+      "current": 1752.5,
       "required": 4000,
-      "ratio": null
+      "ratio": 0.438125
     },
     {
       "key": "pace_28",
       "labelAr": "وتيرة آخر 28 يوم (المطلوب ≈ 307 ساعة كل 28 يوم)",
       "labelEn": "28-day pace (hours)",
-      "current": 163.6,
+      "current": 128.5,
       "required": 307,
-      "ratio": 0.532899022801303
+      "ratio": 0.4185667752442997
     },
     {
       "key": "early_access",
       "labelAr": "الوصول المبكر: 500 مشترك + 3000 ساعة (وتيرة 28 يوم)",
       "labelEn": "Early access (500 subs + 3,000 hours)",
-      "current": 163.6,
+      "current": 128.5,
       "required": 230,
-      "ratio": 0.711304347826087
+      "ratio": 0.558695652173913
     },
     {
       "key": "projection",
       "labelAr": "لو فضلت الوتيرة دي 12 شهر هتوصل لحوالي (ساعة)",
       "labelEn": "12-month projection at this pace",
-      "current": 2133,
+      "current": 1675,
       "required": 4000,
-      "ratio": 0.53325
+      "ratio": 0.41875
     }
   ],
   "topics": [
@@ -258,6 +259,7 @@
       "dateISO": "2026-11-27T22:23:00",
       "views28": 16174,
       "hours28": 163.6,
+      "hoursLong28": null,
       "subscribers": 8818,
       "views48": 1137,
       "shortsViews": null,
@@ -269,6 +271,7 @@
       "dateISO": "2026-11-28T09:14:00",
       "views28": 16174,
       "hours28": 163.6,
+      "hoursLong28": 128.5,
       "subscribers": 8817,
       "views48": 1162,
       "shortsViews": 11300,
@@ -288,7 +291,7 @@
   ],
   "meta": {
     "source": "snapshot",
-    "fetchedAt": "2026-11-28T21:16:34.688Z",
+    "fetchedAt": "2026-11-28T21:50:51.301Z",
     "sheetId": "12qYZhKXdWvIkdEM64I78fJCxEnbYWoz5cmEMNLcldwY",
     "tabs": {
       "summary": true,

@@ -21,6 +21,8 @@ export interface ChannelMetrics {
   subscribers: number | null;
   views28: number | null;
   hours28: number | null;
+  /** Long-form-only watch hours, last 28 days (Shorts feed excluded). */
+  hoursLong28?: number | null;
   views48: number | null;
   shortsViews: number | null;
   longViews: number | null;
@@ -81,6 +83,7 @@ export interface LogRow {
   dateISO: string | null;
   views28: number | null;
   hours28: number | null;
+  hoursLong28: number | null;
   subscribers: number | null;
   views48: number | null;
   shortsViews: number | null;
@@ -296,6 +299,9 @@ export function parseSummary(rows: string[][]): {
     }
   }
 
+  const paceRow = thresholds.find((r) => r.key === "pace_28");
+  if (paceRow && paceRow.current !== null) metrics.hoursLong28 = paceRow.current;
+
   return { metrics, thresholds, notes, updatedAt };
 }
 
@@ -382,7 +388,8 @@ export function parseCompetitors(rows: string[][]): { competitors: CompetitorRow
 const LOG_COLUMNS: Array<{ key: keyof Omit<LogRow, "date" | "dateISO">; test: string[] }> = [
   { key: "longCtr", test: ["نسبه"] },
   { key: "views28", test: ["مشاهدات 28"] },
-  { key: "hours28", test: ["ساعات"] },
+  { key: "hoursLong28", test: ["ساعات", "طويل", "28"] },
+  { key: "hours28", test: ["ساعات", "28"] },
   { key: "subscribers", test: ["مشتركين"] },
   { key: "views48", test: ["48"] },
   { key: "shortsViews", test: ["شورت"] },
@@ -429,6 +436,7 @@ export function parseLog(rows: string[][]): { log: LogRow[]; notes: string[] } {
         dateISO: parsedDate.iso,
         views28: null,
         hours28: null,
+        hoursLong28: null,
         subscribers: null,
         views48: null,
         shortsViews: null,
