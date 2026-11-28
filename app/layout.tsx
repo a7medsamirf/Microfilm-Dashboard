@@ -1,11 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import "./globals.css";
+import { PrefsProvider } from "@/components/prefs";
+import { AppShell } from "@/components/app-shell";
+import type { Lang } from "@/lib/i18n";
 
 export const metadata: Metadata = {
   title: "ميكروفيلم · لوحة تحكم القناة",
   description:
-    "أرقام قناة ميكروفيلم: المشاهدات وساعات المشاهدة والمشتركين، التقدم نحو الربح، مواضيع النهارده، الفيديوهات، والمنافسين.",
+    "أرقام قناة ميكروفيلم: المشاهدات وساعات المشاهدة والمشتركين، التقدم نحو الربح، بحث الكلمات، أفكار الفيديوهات، المنافسين، والترندات.",
   applicationName: "MicroFilm Dashboard",
 };
 
@@ -22,7 +25,7 @@ const THEME_SCRIPT = `(function(){try{var m=document.cookie.match(/(?:^|; )theme
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const jar = await cookies();
-  const lang = jar.get("lang")?.value === "en" ? "en" : "ar";
+  const lang: Lang = jar.get("lang")?.value === "en" ? "en" : "ar";
   const theme = jar.get("theme")?.value;
   const serverDark = theme === "dark";
 
@@ -38,7 +41,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         )}
       </head>
-      <body className="min-h-dvh antialiased">{children}</body>
+      <body className="min-h-dvh antialiased">
+        <PrefsProvider initialLang={lang}>
+          <AppShell>{children}</AppShell>
+        </PrefsProvider>
+      </body>
     </html>
   );
 }

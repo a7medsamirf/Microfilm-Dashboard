@@ -1,0 +1,271 @@
+/**
+ * YouTube Data API v3 client (server-side only).
+ *
+ * Env:
+ *   YOUTUBE_API_KEY        required for every live feature here
+ *   YOUTUBE_CHANNEL_ID     the channel's UC... id (preferred)
+ *   YOUTUBE_CHANNEL_HANDLE fallback: @handle, resolved through the API
+ *   YOUTUBE_MOCK=1         local dev: serve fixture data, no network calls
+ *
+ * Everything degrades to `null` / empty lists so pages can show the
+ * Arabic setup card instead of breaking.
+ */
+
+import * as mock from "./youtube-mock";
+
+export interface YtVideo {
+  id: string;
+  title: string;
+  channelId: string;
+  channelTitle: string;
+  publishedAt: string; // ISO
+  views: number;
+  likes: number | null;
+  comments: number | null;
+  durationSec: number;
+  thumbnail: string;
+  description?: string;
+  tags?: string[];
+}
+
+export interface YtChannel {
+  id: string;
+  title: string;
+  handle: string;
+  subscribers: number;
+  views: number;
+  videoCount: number;
+  publishedAt: string;
+  thumbnail: string;
+}
+
+export interface TrendingBundle {
+  query: string;
+  videos: YtVideo[];
+}
+
+const API = "https://www.googleapis.com/youtube/v3";
+const KEY = (process.env.YOUTUBE_API_KEY || "").trim();
+const CHANNEL_ID = (process.env.YOUTUBE_CHANNEL_ID || "").trim();
+const CHANNEL_HANDLE = (process.env.YOUTUBE_CHANNEL_HANDLE || "").trim();
+const USE_MOCK = process.env.YOUTUBE_MOCK === "1";
+
+/** True when live YouTube features can run (real key or explicit mock mode). */
+export function ytConfigured(): boolean {
+  return USE_MOCK || KEY.length > 0;
+}
+
+export function ytMocked(): boolean {
+  return USE_MOCK;
+}
+
+const UA = "microfilm-dashboard/1.0 (+https://microfilm-dashboard.vercel.app)";
+
+async function yt<T>(path: string, params: Record<string, string>, revalidate: number): Promise<T | null> {
+  if (!KEY) return null;
+  const qs = new URLSearchParams({ key: KEY, ...params });
+  try {
+    const res = await fetch(`${API}/${path}?${qs.toString()}`, {
+      headers: { "user-agent": UA, accept: "application/json" },
+      next: { revalidate, tags: ["youtube"] },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function mapVideo(item: any): YtVideo {
+  const sn = item.snippet ?? {};
+  const st = item.statistics ?? {};
+  const cd = item.contentDetails ?? {};
+  return {
+    id: typeof item.id === "string" ? item.id : (item.id?.videoId ?? ""),
+    title: sn.title ?? "",
+    channelId: sn.channelId ?? "",
+    channelTitle: sn.channelTitle ?? "",
+    publishedAt: sn.publishedAt ?? "",
+    views: Number(st.viewCount ?? 0),
+    likes: st.likeCount !== undefined ? Number(st.likeCount) : null,
+    comments: st.commentCount !== undefined ? Number(st.commentCount) : null,
+    durationSec: parseDuration(cd.duration ?? ""),
+    thumbnail:
+      sn.thumbnails?.medium?.url ?? sn.thumbnails?.default?.url ?? "",
+    description: sn.description,
+    tags: Array.isArray(sn.tags) ? sn.tags : undefined,
+  };
+}
+
+function mapChannel(item: any): YtChannel {
+  const sn = item.snippet ?? {};
+  const st = item.statistics ?? {};
+  return {
+    id: item.id ?? "",
+    title: sn.title ?? "",
+    handle: sn.customUrl ?? "",
+    subscribers: Number(st.subscriberCount ?? 0),
+    views: Number(st.viewCount ?? 0),
+    videoCount: Number(st.videoCount ?? 0),
+    publishedAt: sn.publishedAt ?? "",
+    thumbnail: sn.thumbnails?.default?.url ?? "",
+  };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export function parseDuration(iso: string): number {
+  const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  if (!m) return 0;
+  return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
+}
+
+/** Resolve the owner's channel id: env id, else env handle via API. */
+export async function resolveChannelId(): Promise<string | null> {
+  if (USE_MOCK) return mock.CHANNEL_ID;
+  if (CHANNEL_ID) return CHANNEL_ID;
+  if (CHANNEL_HANDLE && KEY) {
+    const data = await yt<{ items?: unknown[] }>(
+      "channels",
+      { part: "id", forHandle: CHANNEL_HANDLE.replace(/^@/, "") },
+      86400,
+    );
+    const item = data?.items?.[0] as { id?: string } | undefined;
+    return item?.id ?? null;
+  }
+  return null;
+}
+
+/** Full statistics for a set of video ids (snippet + statistics + contentDetails). */
+export async function getVideos(ids: string[], revalidate = 3600): Promise<YtVideo[]> {
+  if (USE_MOCK) return mock.videos.filter((v) => ids.includes(v.id));
+  if (ids.length === 0) return [];
+  const data = await yt<{ items?: unknown[] }>(
+    "videos",
+    { part: "snippet,statistics,contentDetails", id: ids.slice(0, 50).join(","), maxResults: "50" },
+    revalidate,
+  );
+  return (data?.items ?? []).map(mapVideo);
+}
+
+/** Keyword search: search.list then videos.list statistics for the hits. */
+export async function searchVideos(
+  q: string,
+  opts: { days?: number; order?: "relevance" | "viewCount" | "date"; max?: number; revalidate?: number } = {},
+): Promise<YtVideo[]> {
+  const { days = 180, order = "relevance", max = 25, revalidate = 3600 } = opts;
+  if (USE_MOCK) return mock.search(q);
+  const publishedAfter = new Date(Date.now() - days * 86400_000).toISOString();
+  const data = await yt<{ items?: Array<{ id?: { videoId?: string } }> }>(
+    "search",
+    {
+      part: "snippet",
+      type: "video",
+      q,
+      order,
+      maxResults: String(max),
+      publishedAfter,
+      relevanceLanguage: "ar",
+      safeSearch: "none",
+    },
+    revalidate,
+  );
+  const ids = (data?.items ?? [])
+    .map((it) => it.id?.videoId)
+    .filter((id): id is string => Boolean(id));
+  return getVideos(ids, revalidate);
+}
+
+/** Statistics for a set of channel ids. */
+export async function getChannels(ids: string[], revalidate = 3600): Promise<YtChannel[]> {
+  if (USE_MOCK) return mock.channels.filter((c) => ids.includes(c.id));
+  if (ids.length === 0) return [];
+  const data = await yt<{ items?: unknown[] }>(
+    "channels",
+    { part: "snippet,statistics", id: ids.slice(0, 50).join(","), maxResults: "50" },
+    revalidate,
+  );
+  return (data?.items ?? []).map(mapChannel);
+}
+
+/** The owner channel's recent uploads (newest first). */
+export async function getOwnUploads(max = 40, revalidate = 21600): Promise<YtVideo[]> {
+  if (USE_MOCK) return mock.ownUploads.slice(0, max);
+  const channelId = await resolveChannelId();
+  if (!channelId) return [];
+  const data = await yt<{ items?: Array<{ id?: { videoId?: string } }> }>(
+    "search",
+    { part: "snippet", channelId, type: "video", order: "date", maxResults: String(max) },
+    revalidate,
+  );
+  const ids = (data?.items ?? [])
+    .map((it) => it.id?.videoId)
+    .filter((id): id is string => Boolean(id));
+  return getVideos(ids, revalidate);
+}
+
+/** Live-ish stats for the owner channel. `fresh` skips the cache (polled route). */
+export async function getChannelStats(fresh = false): Promise<YtChannel | null> {
+  if (USE_MOCK) return { ...mock.ownChannel };
+  const channelId = await resolveChannelId();
+  if (!channelId) return null;
+  if (fresh && KEY) {
+    try {
+      const qs = new URLSearchParams({ key: KEY, part: "snippet,statistics", id: channelId });
+      const res = await fetch(`${API}/channels?${qs.toString()}`, {
+        headers: { "user-agent": UA },
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { items?: unknown[] };
+      const item = data.items?.[0];
+      return item ? mapChannel(item) : null;
+    } catch {
+      return null;
+    }
+  }
+  const list = await getChannels([channelId], 300);
+  return list[0] ?? null;
+}
+
+/** Competitor channels from env (comma-separated ids), live stats. */
+export async function getCompetitorChannels(): Promise<YtChannel[]> {
+  if (USE_MOCK) return mock.channels.filter((c) => c.id !== mock.CHANNEL_ID);
+  const ids = (process.env.YOUTUBE_COMPETITOR_IDS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return getChannels(ids, 3600);
+}
+
+/** Latest video of each competitor channel (one search per channel, cached 6h). */
+export async function getCompetitorLatest(): Promise<Array<{ channel: YtChannel; video: YtVideo | null }>> {
+  if (USE_MOCK) return mock.competitorLatest;
+  const channels = await getCompetitorChannels();
+  const out: Array<{ channel: YtChannel; video: YtVideo | null }> = [];
+  for (const channel of channels) {
+    const data = await yt<{ items?: Array<{ id?: { videoId?: string } }> }>(
+      "search",
+      { part: "snippet", channelId: channel.id, type: "video", order: "date", maxResults: "1" },
+      21600,
+    );
+    const id = data?.items?.[0]?.id?.videoId;
+    const video = id ? (await getVideos([id], 21600))[0] ?? null : null;
+    out.push({ channel, video });
+  }
+  return out;
+}
+
+/** Niche seed queries for the Arabic film-recap space. */
+export const NICHE_SEEDS = ["ملخص فيلم", "شرح نهاية فيلم", "ملخص فيلم رعب", "قصة فيلم"];
+
+/** Recent (7d) high-view videos per seed query — the base for ideas and alerts. */
+export async function getTrendingNiche(revalidate = 21600): Promise<TrendingBundle[]> {
+  if (USE_MOCK) return mock.trending;
+  const bundles: TrendingBundle[] = [];
+  for (const query of NICHE_SEEDS) {
+    const videos = await searchVideos(query, { days: 14, order: "viewCount", max: 8, revalidate });
+    bundles.push({ query, videos });
+  }
+  return bundles;
+}

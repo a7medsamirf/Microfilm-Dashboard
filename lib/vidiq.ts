@@ -1,0 +1,358 @@
+/**
+ * vidIQ-style scoring logic. Pure functions, no fetching, so the same
+ * code feeds the API routes, the server pages and the offline manual
+ * tools. Every metric here is an estimate built from YouTube Data API
+ * results — never vidIQ's proprietary numbers — and the UI labels it.
+ */
+
+import type { TrendingBundle, YtChannel, YtVideo } from "./youtube";
+import type { DashboardData, TopicRow } from "./parse";
+
+/* ------------------------------------------------------------- helpers */
+
+export function median(values: number[]): number {
+  const nums = values.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+  if (nums.length === 0) return 0;
+  const mid = Math.floor(nums.length / 2);
+  return nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+}
+
+export function ageDays(iso: string, now = Date.now()): number {
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return 365;
+  return Math.max(0.04, (now - t) / 86400_000);
+}
+
+export function viewsPerDay(video: YtVideo, now = Date.now()): number {
+  return video.views / ageDays(video.publishedAt, now);
+}
+
+const clamp = (n: number, min = 0, max = 100) => Math.max(min, Math.min(max, n));
+
+/** Log-scale score: value reaches `full` -> 100. */
+function logScore(value: number, full: number): number {
+  if (value <= 0) return 0;
+  return clamp(Math.round((Math.log10(1 + value) / Math.log10(1 + full)) * 100));
+}
+
+/* ---------------------------------------------------- keyword research */
+
+export type TrendDirection = "rising" | "steady" | "falling";
+
+export interface KeywordAnalysis {
+  query: string;
+  results: number;
+  /** Median views across the ranking videos. */
+  medianViews: number;
+  /** Median views/day of the ranking videos — the demand proxy. */
+  medianViewsPerDay: number;
+  /** Share of ranking videos published in the last 30 days. */
+  freshShare: number;
+  /** Median subscriber count of the ranking channels (competition proxy). */
+  medianChannelSubs: number | null;
+  demand: number; // 0-100
+  competition: number; // 0-100
+  score: number; // 0-100 opportunity score
+  trend: TrendDirection;
+  videos: Array<YtVideo & { viewsPerDay: number; subs: number | null }>;
+}
+
+export function analyzeKeyword(
+  query: string,
+  videos: YtVideo[],
+  channels: YtChannel[],
+): KeywordAnalysis {
+  const subsById = new Map(channels.map((c) => [c.id, c.subscribers]));
+  const now = Date.now();
+  const enriched = videos.map((video) => ({
+    ...video,
+    viewsPerDay: Math.round(viewsPerDay(video, now)),
+    subs: subsById.get(video.channelId) ?? null,
+  }));
+
+  const medianViews = Math.round(median(enriched.map((v) => v.views)));
+  const medianVpd = Math.round(median(enriched.map((v) => v.viewsPerDay)));
+  const fresh = enriched.filter((v) => ageDays(v.publishedAt, now) <= 30).length;
+  const freshShare = enriched.length ? fresh / enriched.length : 0;
+  const subsValues = enriched.map((v) => v.subs).filter((n): n is number => n !== null);
+  const medianSubs = subsValues.length ? Math.round(median(subsValues)) : null;
+
+  // Demand: how fast the average ranking video collects views.
+  const demand = logScore(medianVpd, 20000);
+  // Competition: channel size needed to rank + how fresh you must be.
+  const sizePart = medianSubs === null ? 50 : logScore(medianSubs, 5_000_000);
+  const competition = clamp(Math.round(sizePart * 0.7 + (1 - freshShare) * 30));
+
+  // Trend: recent uploads (<=30d) out-pacing older ones means rising interest.
+  const recentVpd = median(
+    enriched.filter((v) => ageDays(v.publishedAt, now) <= 30).map((v) => v.viewsPerDay),
+  );
+  const olderVpd = median(
+    enriched.filter((v) => ageDays(v.publishedAt, now) > 30).map((v) => v.viewsPerDay),
+  );
+  let trend: TrendDirection = "steady";
+  if (recentVpd > 0 && olderVpd > 0) {
+    if (recentVpd >= olderVpd * 1.5) trend = "rising";
+    else if (recentVpd <= olderVpd * 0.6) trend = "falling";
+  } else if (recentVpd > 0 && olderVpd === 0) {
+    trend = "rising";
+  }
+
+  const trendBonus = trend === "rising" ? 8 : trend === "falling" ? -8 : 0;
+  const score = clamp(Math.round(demand * 0.55 + (100 - competition) * 0.45 + trendBonus));
+
+  return {
+    query,
+    results: enriched.length,
+    medianViews,
+    medianViewsPerDay: medianVpd,
+    freshShare,
+    medianChannelSubs: medianSubs,
+    demand,
+    competition,
+    score,
+    trend,
+    videos: enriched,
+  };
+}
+
+/* ------------------------------------------------------------ outliers */
+
+export interface OutlierRow {
+  video: YtVideo;
+  multiple: number; // views vs channel median
+  viewsPerDay: number;
+  isShort: boolean;
+}
+
+export function findOutliers(videos: YtVideo[]): { rows: OutlierRow[]; medianViews: number } {
+  const medianViews = Math.round(median(videos.map((v) => v.views))) || 1;
+  const rows = videos
+    .map((video) => ({
+      video,
+      multiple: Math.round((video.views / medianViews) * 10) / 10,
+      viewsPerDay: Math.round(viewsPerDay(video)),
+      isShort: video.durationSec > 0 && video.durationSec <= 90,
+    }))
+    .sort((a, b) => b.multiple - a.multiple);
+  return { rows, medianViews };
+}
+
+/* --------------------------------------------------------- SEO scoring */
+
+export interface SeoCheck {
+  key: string;
+  passed: boolean;
+  weight: number;
+  detail?: string;
+}
+
+export interface SeoInput {
+  title: string;
+  description: string;
+  tags: string[];
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  isShort: boolean;
+}
+
+export interface SeoResult {
+  score: number; // 0-100
+  checks: SeoCheck[];
+}
+
+const HOOK_WORDS = ["ملخص", "شرح", "النهاية", "قصة", "كامل", "نهاية"];
+
+export function scoreVideoSeo(input: SeoInput): SeoResult {
+  const title = input.title.trim();
+  const desc = input.description.trim();
+  const checks: SeoCheck[] = [];
+
+  checks.push({
+    key: "title_len",
+    passed: title.length >= 30 && title.length <= 70,
+    weight: 16,
+    detail: `${title.length}`,
+  });
+  checks.push({ key: "title_hook", passed: HOOK_WORDS.some((w) => title.includes(w)), weight: 10 });
+  checks.push({ key: "title_number", passed: /\d|19\d\d|20[0-3]\d/.test(title), weight: 8 });
+  checks.push({ key: "title_separator", passed: /[|–—:-]/.test(title), weight: 6 });
+  checks.push({ key: "desc_len", passed: desc.length >= 150, weight: 14, detail: `${desc.length}` });
+  checks.push({
+    key: "desc_chapters",
+    passed: /\d{1,2}:\d{2}/.test(desc),
+    weight: 10,
+  });
+  checks.push({
+    key: "desc_links",
+    passed: /https?:\/\//.test(desc),
+    weight: 6,
+  });
+  checks.push({
+    key: "desc_hashtags",
+    passed: (desc.match(/#[^\s#]+/g) ?? []).length >= 2,
+    weight: 6,
+  });
+  checks.push({ key: "tags_count", passed: input.tags.length >= 6, weight: 10, detail: `${input.tags.length}` });
+  checks.push({
+    key: "tags_match",
+    passed: input.tags.some((tag) => title.includes(tag.split(" ")[0]) && tag.length > 2),
+    weight: 6,
+  });
+
+  if (!input.isShort && input.views !== null && input.views > 0 && input.likes !== null) {
+    const ratio = input.likes / input.views;
+    checks.push({ key: "engagement", passed: ratio >= 0.02, weight: 8, detail: `${(ratio * 100).toFixed(1)}%` });
+  }
+
+  const total = checks.reduce((sum, c) => sum + c.weight, 0);
+  const got = checks.filter((c) => c.passed).reduce((sum, c) => sum + c.weight, 0);
+  return { score: Math.round((got / total) * 100), checks };
+}
+
+export function videoToSeoInput(video: YtVideo): SeoInput {
+  return {
+    title: video.title,
+    description: video.description ?? "",
+    tags: video.tags ?? [],
+    views: video.views,
+    likes: video.likes,
+    comments: video.comments,
+    isShort: video.durationSec > 0 && video.durationSec <= 90,
+  };
+}
+
+/* --------------------------------------------------------- daily ideas */
+
+export interface IdeaCard {
+  id: string;
+  title: string;
+  movie: string;
+  reason: string;
+  evidenceViews: number | null;
+  evidenceDays: number | null;
+  demand: "very_high" | "high" | "medium";
+  format: "short" | "long" | "both";
+  tags: string[];
+}
+
+/** Deterministic daily shuffle so "today's ideas" rotate once per day. */
+function seededShuffle<T>(items: T[], seed: number): T[] {
+  const out = [...items];
+  let s = seed;
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    s = (s * 9301 + 49297) % 233280;
+    const j = Math.floor((s / 233280) * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+const MOVIE_RE = /(?:فيلم|movie)\s+([^|،,()]+?)(?:\s*[|،,(]|$)/i;
+
+function guessMovie(title: string): string {
+  const m = title.match(MOVIE_RE);
+  const name = (m?.[1] ?? title).trim();
+  return name.length > 40 ? `${name.slice(0, 40)}…` : name;
+}
+
+/** Ideas from live trending niche videos (API path). */
+export function ideasFromTrending(bundles: TrendingBundle[], count = 8): IdeaCard[] {
+  const daySeed = Number(new Date().toISOString().slice(0, 10).replace(/-/g, ""));
+  const seen = new Set<string>();
+  const pool: IdeaCard[] = [];
+  for (const bundle of bundles) {
+    for (const video of bundle.videos) {
+      const movie = guessMovie(video.title);
+      const key = movie.toLowerCase();
+      if (seen.has(key) || video.views < 1000) continue;
+      seen.add(key);
+      const daysLive = Math.round(ageDays(video.publishedAt));
+      const vpd = viewsPerDay(video);
+      pool.push({
+        id: video.id,
+        title: `ملخص فيلم ${movie} | شرح النهاية`,
+        movie,
+        reason: `فيديو مشابه على "${bundle.query}" جاب ${Math.round(vpd).toLocaleString("en-US")} مشاهدة كل يوم`,
+        evidenceViews: video.views,
+        evidenceDays: daysLive,
+        demand: vpd > 8000 ? "very_high" : vpd > 2500 ? "high" : "medium",
+        format: video.durationSec <= 90 ? "short" : "both",
+        tags: ["ملخص فيلم", `فيلم ${movie}`, "شرح النهاية", "افلام اجنبي مترجم"],
+      });
+    }
+  }
+  return seededShuffle(pool, daySeed).slice(0, count);
+}
+
+/** Ideas from the sheet's topics tab (no-API fallback). */
+export function ideasFromTopics(topics: TopicRow[], count = 6): IdeaCard[] {
+  const daySeed = Number(new Date().toISOString().slice(0, 10).replace(/-/g, ""));
+  const pool: IdeaCard[] = topics.map((topic, i) => ({
+    id: `topic-${i}`,
+    title: `ملخص فيلم ${topic.title} | شرح النهاية`,
+    movie: topic.title,
+    reason: topic.reason || "مسجل في شيت المواضيع",
+    evidenceViews: null,
+    evidenceDays: null,
+    demand:
+      topic.demandLevel === "very_high"
+        ? "very_high"
+        : topic.demandLevel === "high" || topic.demandLevel === "steady"
+          ? "high"
+          : "medium",
+    format: topic.formatRaw.includes("شورت") ? "both" : "long",
+    tags: ["ملخص فيلم", `فيلم ${topic.title}`, "شرح النهاية"],
+  }));
+  return seededShuffle(pool, daySeed).slice(0, count);
+}
+
+/* ---------------------------------------------------------- achievements */
+
+export interface Achievement {
+  key: string;
+  unlocked: boolean;
+  progress: number; // 0-100
+  current: number;
+  target: number;
+}
+
+export function buildAchievements(
+  stats: { subscribers: number; views: number; videoCount: number } | null,
+  data: DashboardData,
+): Achievement[] {
+  const subs = stats?.subscribers ?? data.metrics.subscribers ?? 0;
+  const views28 = data.metrics.views28 ?? 0;
+  const hoursLong = data.thresholds.find((t) => t.key === "hours_12m")?.current ?? null;
+  const videos = stats?.videoCount ?? null;
+  const logStreak = data.log.length;
+
+  const row = (key: string, current: number, target: number): Achievement => ({
+    key,
+    unlocked: current >= target,
+    progress: clamp(Math.round((current / target) * 100)),
+    current,
+    target,
+  });
+
+  const list: Achievement[] = [
+    row("subs_100", subs, 100),
+    row("subs_500", subs, 500),
+    row("subs_1000", subs, 1000),
+    row("subs_5000", subs, 5000),
+    row("subs_10000", subs, 10000),
+    row("views28_5k", views28, 5000),
+    row("views28_25k", views28, 25000),
+    row("views28_100k", views28, 100000),
+  ];
+  if (hoursLong !== null) {
+    list.push(row("hours_4000", Math.round(hoursLong), 4000));
+  }
+  if (videos !== null) {
+    list.push(row("videos_50", videos, 50));
+    list.push(row("videos_200", videos, 200));
+  }
+  list.push(row("log_30", logStreak, 30));
+  return list;
+}
