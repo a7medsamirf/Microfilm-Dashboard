@@ -22,28 +22,46 @@ export function DashboardShell({
   data,
   audience,
   sheetUrl,
+  kind = "sheet",
+  channel = null,
+  note = null,
 }: {
   data: DashboardData;
   audience: AudienceData;
   sheetUrl: string;
+  /** Where the numbers came from: the active channel's Analytics, or the Sheet. */
+  kind?: "analytics" | "sheet";
+  channel?: { id: string; title: string } | null;
+  note?: string | null;
 }) {
   const { lang, dark, t } = usePrefs();
   const rtl = lang === "ar";
   const source = data.meta.source;
   const sourceLabel =
-    source === "live" ? t("source.live") : source === "mixed" ? t("source.mixed") : t("source.snapshot");
+    kind === "analytics"
+      ? t("source.analytics")
+      : source === "live"
+        ? t("source.live")
+        : source === "mixed"
+          ? t("source.mixed")
+          : t("source.snapshot");
+  const channelName = channel ? channel.title || channel.id : "";
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <Badge
-          variant={source === "live" ? "success" : source === "mixed" ? "warning" : "outline"}
+          variant={kind === "analytics" || source === "live" ? "success" : source === "mixed" ? "warning" : "outline"}
           className="gap-1.5"
         >
           <span
             className={cn(
               "size-1.5 rounded-full",
-              source === "live" ? "bg-success" : source === "mixed" ? "bg-warning" : "bg-muted-foreground",
+              kind === "analytics" || source === "live"
+                ? "bg-success"
+                : source === "mixed"
+                  ? "bg-warning"
+                  : "bg-muted-foreground",
             )}
           />
           {sourceLabel}
@@ -51,18 +69,32 @@ export function DashboardShell({
         <p className="text-muted-foreground text-[11px] sm:text-xs">
           {t("header.updated")} {fmtDate(data.metrics.updatedAt, lang)}
         </p>
-        <a
-          href={sheetUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[11px] transition-colors sm:text-xs"
-        >
-          <ExternalLink className="size-3" />
-          {t("header.openSheet")}
-        </a>
+        {channelName ? (
+          <p className="text-muted-foreground inline-flex items-center gap-1 text-[11px] sm:text-xs">
+            {t("home.channel")}{" "}
+            <span className="text-foreground font-semibold" dir="auto">
+              {channelName}
+            </span>
+          </p>
+        ) : null}
+        {kind === "sheet" ? (
+          <a
+            href={sheetUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[11px] transition-colors sm:text-xs"
+          >
+            <ExternalLink className="size-3" />
+            {t("header.openSheet")}
+          </a>
+        ) : null}
       </div>
 
-      {data.meta.source !== "live" ? (
+      {note ? (
+        <p className="text-muted-foreground bg-muted/60 rounded-xl px-3 py-2 text-[11px] leading-relaxed">{note}</p>
+      ) : null}
+
+      {kind === "sheet" && data.meta.source !== "live" ? (
         <div className="flex items-start gap-2 rounded-2xl border border-warning/30 bg-warning/10 p-3 text-[11px] leading-relaxed text-warning">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <span>{t(data.meta.source === "mixed" ? "banner.mixed" : "banner.snapshot")}</span>
@@ -87,23 +119,27 @@ export function DashboardShell({
         <Audience audience={audience} lang={lang} t={t} />
       </section>
 
+      {data.topics.length > 0 ? (
       <section className="space-y-3">
         <SectionHeading id="topics" icon={Flame} title={t("topics.title")} subtitle={t("topics.subtitle")} />
         <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px]">{t("topics.note")}</p>
         <Topics data={data} lang={lang} t={t} />
       </section>
+      ) : null}
 
       <section className="space-y-3">
         <SectionHeading id="videos" icon={PlayCircle} title={t("videos.title")} subtitle={t("videos.subtitle")} />
         <Videos data={data} lang={lang} t={t} dark={dark} rtl={rtl} />
       </section>
 
+      {data.competitors.length > 0 ? (
       <section className="space-y-3">
         <SectionHeading id="competitors" icon={Trophy} title={t("comp.title")} subtitle={t("comp.subtitle")} />
         <Competitors data={data} lang={lang} t={t} />
       </section>
+      ) : null}
 
-      <Footer data={data} lang={lang} t={t} sheetUrl={sheetUrl} />
+      <Footer data={data} lang={lang} t={t} sheetUrl={sheetUrl} kind={kind} />
     </div>
   );
 }

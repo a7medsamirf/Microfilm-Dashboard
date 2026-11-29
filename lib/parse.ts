@@ -7,7 +7,7 @@
  * tables by their header labels, skips decorative rows and never throws.
  */
 
-export type Source = "live" | "snapshot" | "mixed";
+export type Source = "live" | "snapshot" | "mixed" | "analytics";
 
 export type TabRows = {
   summary: string[][];
@@ -241,6 +241,23 @@ function thresholdKey(label: string): { key: ThresholdKey; en: string } {
   return { key: "other", en: label };
 }
 
+/**
+ * A Sheet date cell exported as CSV can arrive as a raw Excel serial ("46355.38"), which
+ * used to be printed as-is under "آخر تحديث". Serial 1 is 1900-01-01, and Excel's own
+ * 1900 leap-year bug puts day 0 at 1899-12-30, so that is the epoch used here.
+ */
+export function excelSerial(value: string | null | undefined): string | null {
+  const raw = toLatinDigits(String(value ?? "")).trim();
+  if (!/^\d{5}(\.\d+)?$/.test(raw)) return null;
+  const serial = Number(raw);
+  if (!Number.isFinite(serial) || serial < 1 || serial > 60000) return null;
+  const ms = Math.round((serial - 25569) * 86400_000);
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return null;
+  const iso = date.toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+}
+
 export function parseSummary(rows: string[][]): {
   metrics: ChannelMetrics;
   thresholds: ThresholdRow[];
@@ -264,11 +281,26 @@ export function parseSummary(rows: string[][]): {
     const label = norm(row.join(" "));
     const first = cell(row, 0);
     if (!updatedAt && label.includes(norm("آخر تحديث"))) {
-      const match = toLatinDigits(first).match(/\d{4}-\d{2}-\d{2}(?:[ T]\d{1,2}:\d{2})?/);
-      if (match) updatedAt = match[0].replace("T", " ");
-      else {
-        const after = first.split(":").slice(1).join(":").trim();
-        if (after) updatedAt = after;
+      // The date can sit in the same cell as the label, or in the cell beside it, and it
+      // can arrive as text or as a raw Excel serial number.
+      for (const value of [first, cell(row, 1), row.slice(1).join(" ")]) {
+        const text = toLatinDigits(String(value ?? "")).trim();
+        if (!text) continue;
+        const match = text.match(/\d{4}-\d{2}-\d{2}(?:[ T]\d{1,2}:\d{2})?/);
+        if (match) {
+          updatedAt = match[0].replace("T", " ");
+          break;
+        }
+        const serial = excelSerial(text) ?? excelSerial(text.split(":").slice(1).join(":"));
+        if (serial) {
+          updatedAt = serial;
+          break;
+        }
+        const after = text.split(":").slice(1).join(":").trim();
+        if (after) {
+          updatedAt = after;
+          break;
+        }
       }
     }
     if (isNoteRow(row)) {

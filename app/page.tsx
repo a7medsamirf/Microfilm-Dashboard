@@ -1,15 +1,31 @@
 import { DashboardShell } from "@/components/dashboard-shell";
+import { NewChannel } from "@/components/new-channel";
 import { SheetNote } from "@/components/sheet-note";
-import { getDashboardData } from "@/lib/sheets";
-import { getAudience } from "@/lib/audience";
 import { SHEET_URL } from "@/lib/config";
+import { getHomePayload } from "@/lib/home-data";
+
+export const dynamic = "force-dynamic";
 
 export default async function Page() {
-  const [data, audience] = await Promise.all([getDashboardData(), getAudience()]);
+  // The home page follows the channel picked in the header: Analytics for that channel,
+  // the Sheet only for the Sheet's own channel, and a clean empty state otherwise.
+  const home = await getHomePayload();
+
+  if (home.kind === "empty" || !home.data || !home.audience) {
+    return <NewChannel channel={home.channel} />;
+  }
+
   return (
     <>
-      <SheetNote />
-      <DashboardShell data={data} audience={audience} sheetUrl={SHEET_URL} />
+      {home.kind === "sheet" ? <SheetNote /> : null}
+      <DashboardShell
+        data={home.data}
+        audience={home.audience}
+        sheetUrl={SHEET_URL}
+        kind={home.kind}
+        channel={home.channel}
+        note={home.note}
+      />
     </>
   );
 }

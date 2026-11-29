@@ -11,11 +11,14 @@ export function Footer({
   lang,
   t,
   sheetUrl,
+  kind = "sheet",
 }: {
   data: DashboardData;
   lang: Lang;
   t: Translate;
   sheetUrl: string;
+  /** The sheet link is only honest when the numbers actually came from the sheet. */
+  kind?: "analytics" | "sheet";
 }) {
   return (
     <footer className="space-y-4 pb-8">
@@ -41,15 +44,19 @@ export function Footer({
       <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-1.5">
           <span>{t("footer.source")}:</span>
-          <a
-            href={sheetUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="text-brand inline-flex items-center gap-1 font-semibold hover:underline"
-          >
-            {t("footer.sheet")}
-            <ExternalLink className="size-3" />
-          </a>
+          {kind === "analytics" ? (
+            <span className="text-brand font-semibold">{t("footer.analytics")}</span>
+          ) : (
+            <a
+              href={sheetUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-brand inline-flex items-center gap-1 font-semibold hover:underline"
+            >
+              {t("footer.sheet")}
+              <ExternalLink className="size-3" />
+            </a>
+          )}
           <span className="opacity-40">·</span>
           <span>{fmtDate(data.metrics.updatedAt, lang)}</span>
         </div>

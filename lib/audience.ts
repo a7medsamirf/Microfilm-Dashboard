@@ -5,7 +5,7 @@ export type AudienceKind = "country" | "age" | "gender" | "device" | "viewer";
 export interface AudienceRow { kind: AudienceKind; label: string; share: number }
 export interface AudienceData {
   rows: AudienceRow[];
-  source: "sheet" | "baseline";
+  source: "sheet" | "baseline" | "api";
   asOf: string;
 }
 

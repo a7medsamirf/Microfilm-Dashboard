@@ -75,7 +75,7 @@ export function Audience({ audience, lang, t }: { audience: AudienceData; lang: 
             ))}
           </div>
           <p className="text-muted-foreground text-[10px]">
-            {t(audience.source === "sheet" ? "aud.fromSheet" : "aud.baseline")}
+            {t(audience.source === "api" ? "aud.fromApi" : audience.source === "sheet" ? "aud.fromSheet" : "aud.baseline")}
           </p>
         </CardContent>
       </Card>
