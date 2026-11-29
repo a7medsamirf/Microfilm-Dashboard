@@ -405,3 +405,71 @@ export function buildAchievements(
   list.push(row("log_30", logStreak, 30));
   return list;
 }
+
+/* ------------------------------------------- own-uploads keyword fallback */
+
+/** Arabic-tolerant normalisation: strips diacritics, unifies alef/ya/ta-marbuta. */
+export function normArabic(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export interface OwnKeywordRow {
+  id: string;
+  title: string;
+  views: number;
+  viewsPerHour: number;
+  ageDays: number;
+  publishedAt: string;
+}
+
+export interface OwnKeywordMatch {
+  query: string;
+  /** His own uploads whose title contains every word of the query. */
+  matched: OwnKeywordRow[];
+  totalViews: number;
+  medianViews: number;
+  channelMedianViews: number;
+  best: OwnKeywordRow | null;
+}
+
+/**
+ * The cheap answer when search.list is out of quota: look inside his own uploads
+ * (already fetched from the uploads playlist) for videos that carry the words.
+ * It says nothing about niche demand — the UI labels it that way.
+ */
+export function analyzeOwnUploads(query: string, videos: OutlierVideo[], now = Date.now()): OwnKeywordMatch {
+  const tokens = normArabic(query).split(" ").filter((t) => t.length >= 2);
+  const rows: OwnKeywordRow[] = videos.map((video) => {
+    const age = ageDays(video.publishedAt, now);
+    return {
+      id: video.id,
+      title: video.title,
+      views: video.views,
+      viewsPerHour: Math.round(video.views / (age * 24)),
+      ageDays: Math.round(age * 10) / 10,
+      publishedAt: video.publishedAt,
+    };
+  });
+  const matched = rows
+    .filter((row) => {
+      const title = normArabic(row.title);
+      return tokens.length > 0 && tokens.every((token) => title.includes(token));
+    })
+    .sort((a, b) => b.views - a.views);
+  return {
+    query,
+    matched,
+    totalViews: matched.reduce((s, r) => s + r.views, 0),
+    medianViews: Math.round(median(matched.map((r) => r.views))),
+    channelMedianViews: Math.round(median(rows.map((r) => r.views))),
+    best: matched[0] ?? null,
+  };
+}

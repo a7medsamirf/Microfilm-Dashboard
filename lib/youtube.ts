@@ -61,19 +61,98 @@ export function ytMocked(): boolean {
 
 const UA = "microfilm-dashboard/1.0 (+https://microfilm-dashboard.vercel.app)";
 
-async function yt<T>(path: string, params: Record<string, string>, revalidate: number): Promise<T | null> {
-  if (!KEY) return null;
+/** Why a YouTube call failed, in terms a screen can explain. */
+export type YtErrorCode = "no_key" | "quota" | "key" | "disabled" | "forbidden" | "not_found" | "network" | "http";
+export interface YtError {
+  code: YtErrorCode;
+  status?: number;
+  /** Google's own reason string, e.g. quotaExceeded. */
+  reason?: string;
+  /** Google's own message. Shown to the owner, never to the public. */
+  message?: string;
+}
+export interface YtResult<T> {
+  data: T | null;
+  error: YtError | null;
+}
+
+/** When the daily quota comes back: midnight in Pacific time (YouTube resets there). */
+export function nextQuotaReset(now = Date.now()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(new Date(now));
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  const minutesLeft = 24 * 60 - (hour * 60 + minute);
+  return new Date(now + minutesLeft * 60_000).toISOString();
+}
+
+/**
+ * Once YouTube says the quota is gone, remember it until the Pacific reset so the
+ * dashboard stops spending calls it knows will fail. Per server instance.
+ */
+let quotaExhaustedAt: number | null = null;
+
+export function quotaState(): { exhausted: boolean; resetsAt: string | null } {
+  if (quotaExhaustedAt === null) return { exhausted: false, resetsAt: null };
+  const resetsAt = nextQuotaReset(quotaExhaustedAt);
+  if (Date.now() >= Date.parse(resetsAt)) {
+    quotaExhaustedAt = null;
+    return { exhausted: false, resetsAt: null };
+  }
+  return { exhausted: true, resetsAt };
+}
+
+/** Remember that today's quota is gone, so later calls fail fast with a clear reason. */
+export function markQuotaExhausted(): void {
+  quotaExhaustedAt = Date.now();
+}
+
+/** Test hook. */
+export function clearQuotaState(): void {
+  quotaExhaustedAt = null;
+}
+
+function errorCode(status: number, reason: string): YtErrorCode {
+  if (/quotaExceeded|dailyLimitExceeded/i.test(reason)) return "quota";
+  if (/keyInvalid|badRequest|apiKey/i.test(reason)) return "key";
+  if (/accessNotConfigured|SERVICE_DISABLED/i.test(reason)) return "disabled";
+  if (status === 403) return "forbidden";
+  if (status === 404) return "not_found";
+  return "http";
+}
+
+/** The full result, error included — used where the screen must explain a failure. */
+async function ytResult<T>(path: string, params: Record<string, string>, revalidate: number): Promise<YtResult<T>> {
+  if (!KEY) return { data: null, error: { code: "no_key" } };
+  const known = quotaState();
+  if (known.exhausted) return { data: null, error: { code: "quota", message: `quota resets at ${known.resetsAt}` } };
   const qs = new URLSearchParams({ key: KEY, ...params });
   try {
     const res = await fetch(`${API}/${path}?${qs.toString()}`, {
       headers: { "user-agent": UA, accept: "application/json" },
       next: { revalidate, tags: ["youtube"] },
     });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as
+        | { error?: { message?: string; errors?: { reason?: string }[] } }
+        | null;
+      const reason = body?.error?.errors?.[0]?.reason ?? "";
+      const code = errorCode(res.status, reason);
+      if (code === "quota") markQuotaExhausted();
+      return { data: null, error: { code, status: res.status, reason, message: body?.error?.message } };
+    }
+    return { data: (await res.json()) as T, error: null };
+  } catch (e) {
+    return { data: null, error: { code: "network", message: e instanceof Error ? e.message : String(e) } };
   }
+}
+
+async function yt<T>(path: string, params: Record<string, string>, revalidate: number): Promise<T | null> {
+  return (await ytResult<T>(path, params, revalidate)).data;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -153,7 +232,7 @@ export async function searchVideos(
   q: string,
   opts: { days?: number; order?: "relevance" | "viewCount" | "date"; max?: number; revalidate?: number } = {},
 ): Promise<YtVideo[]> {
-  const { days = 180, order = "relevance", max = 25, revalidate = 3600 } = opts;
+  const { days = 180, order = "relevance", max = 25, revalidate = 21600 } = opts;
   if (USE_MOCK) return mock.search(q);
   const publishedAfter = new Date(Date.now() - days * 86400_000).toISOString();
   const data = await yt<{ items?: Array<{ id?: { videoId?: string } }> }>(
@@ -174,6 +253,52 @@ export async function searchVideos(
     .map((it) => it.id?.videoId)
     .filter((id): id is string => Boolean(id));
   return getVideos(ids, revalidate);
+}
+
+/**
+ * search.list with the failure preserved. This is the expensive call (100 quota
+ * units each), so callers show the reason instead of pretending there were no results.
+ */
+export async function searchVideosDetailed(
+  q: string,
+  opts: { days?: number; order?: "relevance" | "viewCount" | "date"; max?: number; revalidate?: number } = {},
+): Promise<{ videos: YtVideo[]; error: YtError | null }> {
+  const { days = 180, order = "relevance", max = 25, revalidate = 21600 } = opts;
+  if (USE_MOCK) {
+    if (mock.FORCED_QUOTA) {
+      markQuotaExhausted();
+      return {
+        videos: [],
+        error: {
+          code: "quota",
+          status: 403,
+          reason: "quotaExceeded",
+          message: "The request cannot be completed because you have exceeded your quota.",
+        },
+      };
+    }
+    return { videos: mock.search(q), error: null };
+  }
+  const publishedAfter = new Date(Date.now() - days * 86400_000).toISOString();
+  const result = await ytResult<{ items?: Array<{ id?: { videoId?: string } }> }>(
+    "search",
+    {
+      part: "snippet",
+      type: "video",
+      q,
+      order,
+      maxResults: String(max),
+      publishedAfter,
+      relevanceLanguage: "ar",
+      safeSearch: "none",
+    },
+    revalidate,
+  );
+  if (result.error) return { videos: [], error: result.error };
+  const ids = (result.data?.items ?? [])
+    .map((it) => it.id?.videoId)
+    .filter((id): id is string => Boolean(id));
+  return { videos: await getVideos(ids, revalidate), error: null };
 }
 
 /** Statistics for a set of channel ids. */

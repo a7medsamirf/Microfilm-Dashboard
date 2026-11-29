@@ -130,6 +130,12 @@ export const videos: YtVideo[] = [
 
 export const ownIdSet = new Set(ownUploads.map((x) => x.id));
 
+/**
+ * Fixture switch for the tests: with MOCK_QUOTA=1 every YouTube search fails the
+ * way Google fails when the daily quota is gone. Mock mode only.
+ */
+export const FORCED_QUOTA = process.env.MOCK_QUOTA === "1";
+
 export function search(q: string): YtVideo[] {
   // Keep it deterministic but query-aware: reuse the sample list and
   // prepend the query words to the first title when they differ.
