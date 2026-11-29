@@ -189,10 +189,20 @@ export interface Session {
   email: string;
   rt?: string;
   exp: number;
+  /**
+   * Set only by the callback after a Brand Account sign-in was verified against the
+   * owner channel. The cookie is sealed (AES-256-GCM), so this cannot be forged.
+   */
+  brand?: boolean;
 }
 
-export function newSessionValue(email: string, rt?: string): string {
-  return seal({ email: normalizeEmail(email), rt, exp: Date.now() + SESSION_DAYS * 86400_000 } satisfies Session);
+export function newSessionValue(email: string, rt?: string, brand = false): string {
+  return seal({
+    email: normalizeEmail(email),
+    rt,
+    exp: Date.now() + SESSION_DAYS * 86400_000,
+    ...(brand ? { brand: true } : {}),
+  } satisfies Session);
 }
 
 export const sessionCookieOptions = {
@@ -206,7 +216,9 @@ export const sessionCookieOptions = {
 export async function getSession(): Promise<Session | null> {
   const jar = await cookies();
   const s = unseal<Session>(jar.get(SESSION_COOKIE)?.value);
-  if (!s || s.exp < Date.now() || !isOwner(s.email)) return null;
+  if (!s || s.exp < Date.now()) return null;
+  // A verified Brand Account session is as good as an env-listed address.
+  if (!isOwner(s.email) && !s.brand) return null;
   return s;
 }
 
@@ -251,7 +263,9 @@ export async function getAuthInfo(): Promise<AuthInfo | null> {
 
 /** Owner addresses as they can be shown in an error message or a debug response. */
 export function maskedOwners(): string[] {
-  return ownerEmails().map(maskEmail);
+  // Two spellings of the same mailbox (gmail.com / googlemail.com, dots) mask the same,
+  // and repeating one entry in the message just looks like a bug.
+  return [...new Set(ownerEmails().map(maskEmail))];
 }
 
 export { maskEmail };

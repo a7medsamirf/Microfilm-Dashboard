@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { usePrefs } from "@/components/prefs";
+import { Plus, Tv } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SettingsState } from "@/lib/settings";
 import { settingsTexts } from "@/components/settings/texts";
@@ -172,7 +173,7 @@ function IntegrationCard({
 }
 
 export function Settings({ state, envList }: { state: SettingsState; envList: string }) {
-  const { lang } = usePrefs();
+  const { lang, t } = usePrefs();
   const x = settingsTexts[lang];
   const [busy, setBusy] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, TestResult>>({});
@@ -189,6 +190,23 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
       setResults((r) => ({ ...r, [target]: json }));
     } catch {
       setResults((r) => ({ ...r, [target]: { ok: false, code: "network" } }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function removeAccount(email: string) {
+    setBusy(`rm:${email}`);
+    try {
+      const res = await fetch("/api/channel/remove", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (res.ok) {
+        window.location.reload();
+        return;
+      }
     } finally {
       setBusy(null);
     }
@@ -355,6 +373,68 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
         </div>
       </IntegrationCard>
 
+      <Card>
+        <CardContent className="space-y-2 p-5">
+          <h2 className="flex items-center gap-2 text-sm font-extrabold">
+            <Tv className="text-brand size-4" /> {t("chan.accounts")}
+          </h2>
+          <p className="text-muted-foreground text-xs leading-relaxed">{t("chan.accountsHint")}</p>
+          {state.accounts.list.length ? (
+            <div className="space-y-2">
+              {state.accounts.list.map((account) => (
+                <div key={account.email} className="rounded-xl border border-border/70 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold" dir="ltr">
+                      {account.email}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => removeAccount(account.email)}
+                      disabled={busy === `rm:${account.email}`}
+                    >
+                      {t("chan.remove")}
+                    </Button>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {account.channels.length ? (
+                      account.channels.map((channel) => (
+                        <span
+                          key={channel.id}
+                          className={cn(
+                            "rounded-lg px-2 py-1 text-[11px] font-semibold",
+                            channel.id === state.accounts.activeChannelId
+                              ? "bg-brand/12 text-brand"
+                              : "bg-muted text-muted-foreground",
+                          )}
+                        >
+                          {channel.title || channel.id}
+                          {channel.id === state.accounts.activeChannelId ? ` · ${t("chan.activeBadge")}` : ""}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-muted-foreground text-[11px]">{x.ytChannelNone}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-xs">{t("chan.empty")}</p>
+          )}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <a href="/api/google/login">
+              <Button size="sm" variant="outline">
+                <Plus /> {t("chan.add")}
+              </Button>
+            </a>
+            <span className="text-muted-foreground text-[11px]">
+              {state.accounts.list.length} / {state.accounts.max}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+
       <IntegrationCard
         icon={KeyRound}
         title={x.googTitle}
@@ -380,11 +460,7 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
               <ToneBadge tone="missing">{x.absent}</ToneBadge>
             )}
           </Row>
-          {state.google.ownersImpossible.length ? (
-            <p className="text-warning pt-1 text-[11px] font-semibold leading-relaxed">
-              {x.ownerImpossible(state.google.ownersImpossible.join(" , "))}
-            </p>
-          ) : null}
+
           <Row label={x.signedIn}>
             {state.google.sessionEmail ? <Mono>{state.google.sessionEmail}</Mono> : <span className="text-muted-foreground font-normal">{x.notSignedIn}</span>}
           </Row>

@@ -116,6 +116,8 @@ const ar = {
     state: "انتهت صلاحية محاولة الدخول، جرّب تاني.",
     token: "Google ما رجّعش توكن. راجع Client ID والـ Secret والـ Redirect URI.",
     owner: "الحساب ده مش هو الإيميل المسموح (GOOGLE_OWNER_EMAIL).",
+    brand:
+      "سجّلت دخول بحساب البراند (Brand Account) بتاع القناة، ومقدرناش نتأكد إنه بيقرأ قناتك، فرفضنا الدخول. الحل: ضيف YOUTUBE_CHANNEL_ID في Vercel واعمل Redeploy، أو سجّل بالحساب العادي اللي في GOOGLE_OWNER_EMAIL.",
     config: "إعدادات Google ناقصة.",
   } as Record<string, string>,
   ownerGot: "الإيميل اللي رجع من Google:",
@@ -255,6 +257,8 @@ const en: typeof ar = {
     state: "The sign-in attempt expired, try again.",
     token: "Google returned no token. Check the Client ID, Secret and Redirect URI.",
     owner: "That account is not the allowed email (GOOGLE_OWNER_EMAIL).",
+    brand:
+      "You signed in with the channel's Brand Account. We could not confirm it can read your channel, so the sign-in was refused. Set YOUTUBE_CHANNEL_ID in Vercel and redeploy, or sign in with the account listed in GOOGLE_OWNER_EMAIL.",
     config: "Google settings are incomplete.",
   },
   ownerGot: "Google returned:",

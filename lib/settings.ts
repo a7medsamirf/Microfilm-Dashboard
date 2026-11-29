@@ -5,11 +5,11 @@
  * (client secret, refresh token, API key) never leave the server: the page only
  * learns whether they are present.
  */
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { ACCOUNTS_COOKIE, MAX_ACCOUNTS, activeChannel, unsealVault } from "@/lib/accounts";
 import { cacheStatus } from "./keyword-cache";
 import { getSession, googleConfig, maskEmail, maskedOwners, redirectUri, refreshTokenFor, studioMock } from "@/lib/google-auth";
 import { getOwnChannel } from "@/lib/youtube";
-import { pageIdentityOwners } from "@/lib/owner";
 
 const env = (name: string) => (process.env[name] || "").trim();
 
@@ -34,8 +34,6 @@ export interface SettingsState {
     clientIdHint: string | null;
     ownerPresent: boolean;
     ownersMasked: string[];
-    /** Allowed addresses that can never sign in (old Google page identities), masked. */
-    ownersImpossible: string[];
     sessionEmail: string | null;
     hasRefreshToken: boolean;
     redirectUri: string;
@@ -44,6 +42,12 @@ export interface SettingsState {
     ready: boolean;
   };
   sheet: { pubIdPresent: boolean };
+  /** Every Google account added in this browser, with the channels it can read. */
+  accounts: {
+    list: Array<{ email: string; name: string | null; brand: boolean; channels: Array<{ id: string; title: string }> }>;
+    activeChannelId: string | null;
+    max: number;
+  };
   /** Keyword cache: whether a shared store is wired, and for how long answers live. */
   cache: { kv: boolean; provider: string | null; ttlHours: number; dailyLimit: number };
   /** Env var names still missing, in the order they should be added. */
@@ -82,6 +86,9 @@ export async function getSettingsState(): Promise<SettingsState> {
 
   const cfg = googleConfig();
   const session = await getSession().catch(() => null);
+  const jar = await cookies();
+  const vault = unsealVault(jar.get(ACCOUNTS_COOKIE)?.value);
+  const active = activeChannel(vault);
 
   const key = env("YOUTUBE_API_KEY");
   const own = await getOwnChannel().catch(() => null);
@@ -120,7 +127,6 @@ export async function getSettingsState(): Promise<SettingsState> {
       clientIdHint: clientIdHint(env("GOOGLE_CLIENT_ID")),
       ownerPresent: cfg.hasOwner,
       ownersMasked: maskedOwners(),
-      ownersImpossible: pageIdentityOwners().map(maskEmail),
       sessionEmail: session?.email ?? null,
       hasRefreshToken: !!(session && refreshTokenFor(session)),
       redirectUri: origin ? redirectUri(origin) : "",
@@ -129,6 +135,16 @@ export async function getSettingsState(): Promise<SettingsState> {
       ready: cfg.ready,
     },
     sheet: { pubIdPresent: !!env("SHEET_PUB_ID") },
+    accounts: {
+      list: vault.accounts.map((a) => ({
+        email: a.email,
+        name: a.name ?? null,
+        brand: a.brand ?? false,
+        channels: a.channels.map((c) => ({ id: c.id, title: c.title })),
+      })),
+      activeChannelId: active?.id ?? null,
+      max: MAX_ACCOUNTS,
+    },
     cache: cacheStatus(),
     missingRequired,
     missingOptional,

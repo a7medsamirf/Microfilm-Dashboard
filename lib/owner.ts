@@ -49,9 +49,13 @@ export function pageIdentityOwners(): string[] {
   return parseOwnerList(process.env.GOOGLE_OWNER_EMAIL).filter(isPageIdentity);
 }
 
-/** The configured owners, read from the environment each call (Vercel can swap envs per request). */
+/**
+ * The configured owners, read from the environment each call (Vercel can swap envs per
+ * request). Brand Account addresses are kept: listing one is an explicit allow for that
+ * identity, and the callback still checks the channel it can read.
+ */
 export function ownerEmails(): string[] {
-  return parseOwnerList(process.env.GOOGLE_OWNER_EMAIL).filter((e) => !isPageIdentity(e));
+  return parseOwnerList(process.env.GOOGLE_OWNER_EMAIL);
 }
 
 /**

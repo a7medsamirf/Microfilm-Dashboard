@@ -50,8 +50,6 @@ const ar = {
   ytKey: "المفتاح (YOUTUBE_API_KEY)",
   signInHint:
     "اضغط «تسجيل الدخول بـ Google» واختار الحساب اللي عليه القناة. الحساب لازم يكون مكتوب في GOOGLE_OWNER_EMAIL، وإلا جوجل هترفض الدخول. القناة بتتعرف لوحدها بعد الدخول، مش محتاجة YOUTUBE_CHANNEL_ID.",
-  ownerImpossible: (e: string) =>
-    `الإيميل ${e} ده مش حساب حقيقي بيتسجل بيه الدخول (ده عنوان صفحة قديمة في جوجل)، فشيله من GOOGLE_OWNER_EMAIL وسيب الإيميل العادي بس.`,
   ytChannel: "القناة",
   ytChannelNone: "لسه متعرفناش عليها، سجّل دخول Google أو ضيف YOUTUBE_CHANNEL_ID",
   ytChannelAuto: "اتعرفت تلقائي من حسابك",
@@ -154,8 +152,6 @@ const en: typeof ar = {
   ytKey: "Key (YOUTUBE_API_KEY)",
   signInHint:
     "Press Sign in with Google and pick the account that owns the channel. That address must be listed in GOOGLE_OWNER_EMAIL, or Google's callback will reject it. The channel is detected after sign-in, so YOUTUBE_CHANNEL_ID is not needed.",
-  ownerImpossible: (e: string) =>
-    `${e} is a Google page identity, not an account that can sign in, so remove it from GOOGLE_OWNER_EMAIL and keep the normal address.`,
   ytChannel: "Channel",
   ytChannelNone: "Not known yet: sign in with Google, or set YOUTUBE_CHANNEL_ID",
   ytChannelAuto: "detected from your account",

@@ -11,6 +11,8 @@
  *
  * Detection costs 1 quota unit, once per cache lifetime, and only when he is signed in.
  */
+import { cookies } from "next/headers";
+import { ACCOUNTS_COOKIE, activeChannel, unsealVault } from "@/lib/accounts";
 import { getSession, refreshTokenFor, refreshAccessToken } from "@/lib/google-auth";
 import { kvCommand, kvConfig } from "@/lib/keyword-cache";
 
@@ -18,7 +20,7 @@ const CACHE_KEY = "own:channel:v1";
 const TTL_SECONDS = 7 * 86400;
 const API = "https://www.googleapis.com/youtube/v3";
 
-export type ChannelSource = "env-id" | "session" | "cache" | "env-handle";
+export type ChannelSource = "active" | "env-id" | "session" | "cache" | "env-handle";
 
 export interface OwnChannel {
   id: string;
@@ -112,8 +114,32 @@ export async function sessionAccessToken(): Promise<string | null> {
   }
 }
 
+/** The channel picked in the header switcher, when the cookie still holds it. */
+export async function selectedChannel(): Promise<OwnChannel | null> {
+  try {
+    const jar = await cookies();
+    const vault = unsealVault(jar.get(ACCOUNTS_COOKIE)?.value);
+    const channel = activeChannel(vault);
+    if (!channel) return null;
+    return {
+      id: channel.id,
+      title: channel.title,
+      handle: channel.handle ?? "",
+      thumbnail: channel.thumbnail ?? "",
+      source: "active",
+      at: 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Resolve the owner channel in the documented order. */
 export async function resolveOwnChannel(): Promise<OwnChannel | null> {
+  // The switcher is an explicit choice by the owner, so it beats the env fallback.
+  const selected = await selectedChannel();
+  if (selected) return selected;
+
   const envId = env("YOUTUBE_CHANNEL_ID");
   if (envId) {
     return {

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NavProgress } from "@/components/nav-progress";
+import { ChannelSwitcher } from "@/components/channel-switcher";
 import { cn } from "@/lib/utils";
 import { usePrefs } from "@/components/prefs";
 
@@ -126,6 +127,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside className="bg-card/60 fixed inset-y-0 start-0 z-40 hidden w-64 border-e border-border/70 backdrop-blur md:block">
         <div className="flex h-full flex-col">
           <Brand />
+          <div className="px-3 pb-2">
+            <ChannelSwitcher />
+          </div>
           <div className="scrollbar-thin flex-1 overflow-y-auto">
             <NavItems />
           </div>
@@ -150,6 +154,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <X className="size-4" />
               </Button>
             </div>
+            <div className="px-3 pb-2">
+              <ChannelSwitcher />
+            </div>
             <div className="flex-1 overflow-y-auto">
               <NavItems onNavigate={() => setOpen(false)} />
             </div>
@@ -170,7 +177,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Menu className="size-4.5" />
             </Button>
             <div className="min-w-0 flex-1 md:hidden">
-              <span className="block truncate text-sm font-extrabold">{t("app.channel")}</span>
+              <ChannelSwitcher />
             </div>
             <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
               <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing} aria-label={t("header.refresh")}>

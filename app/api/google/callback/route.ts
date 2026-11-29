@@ -1,4 +1,16 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import {
+  ACCOUNTS_COOKIE,
+  sealVault,
+  unsealVault,
+  upsertAccount,
+  vaultCookieOptions,
+  type VaultAccount,
+} from "@/lib/accounts";
+import { detectOwnChannel } from "@/lib/own-channel";
+import { brandOwnsChannel } from "@/lib/brand-owner";
+import { isPageIdentity } from "@/lib/owner";
 import {
   AUTH_INFO_COOKIE,
   authInfoCookieOptions,
@@ -59,11 +71,50 @@ export async function GET(req: Request) {
   if (!who.verified) {
     return back("owner", { reason: "noverified", got: who.email, want: maskedOwners(), source: who.source });
   }
+  // A Brand Account identity is never matched by email: it is accepted only when its own
+  // token can read the owner channel (see lib/brand-owner.ts).
+  let brand = false;
   if (!isOwner(who.email)) {
-    return back("owner", { reason: "owner", got: who.email, want: maskedOwners(), source: who.source });
+    if (!isPageIdentity(who.email) || !tokens.access_token) {
+      return back("owner", { reason: "owner", got: who.email, want: maskedOwners(), source: who.source });
+    }
+    const check = await brandOwnsChannel(tokens.access_token);
+    if (!check.ok) {
+      return back("brand", {
+        reason: "brand",
+        got: who.email,
+        want: maskedOwners(),
+        source: check.expectedId ? "brand-account" : "brand-account-unknown-channel",
+      });
+    }
+    brand = true;
   }
 
-  const res = back();
-  res.cookies.set(SESSION_COOKIE, newSessionValue(who.email, tokens.refresh_token), sessionCookieOptions);
+  // Remember this account (and the channel it can read) so the header can switch between
+  // channels later. One channels.list call per sign-in, cached afterwards.
+  const jar = await cookies();
+  const vault = unsealVault(jar.get(ACCOUNTS_COOKIE)?.value);
+  const previous = vault.accounts.find((a) => a.email === who.email);
+  const channel = tokens.access_token ? await detectOwnChannel(tokens.access_token) : null;
+  const entry: VaultAccount = {
+    email: who.email,
+    name: who.name,
+    brand,
+    // Google only returns a refresh token when it issues one; a re-sign-in keeps the old.
+    rt: tokens.refresh_token || previous?.rt || "",
+    channels: channel
+      ? [{ id: channel.id, title: channel.title, handle: channel.handle, thumbnail: channel.thumbnail }]
+      : (previous?.channels ?? []),
+    addedAt: Date.now(),
+  };
+  const { vault: next, full } = upsertAccount(vault, entry);
+
+  const res = full ? NextResponse.redirect(`${origin}/studio?accounts=full`) : back();
+  if (full) {
+    res.cookies.delete(STATE_COOKIE);
+    res.cookies.delete(AUTH_INFO_COOKIE);
+  }
+  res.cookies.set(ACCOUNTS_COOKIE, sealVault(next), vaultCookieOptions);
+  res.cookies.set(SESSION_COOKIE, newSessionValue(who.email, tokens.refresh_token, brand), sessionCookieOptions);
   return res;
 }

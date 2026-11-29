@@ -80,7 +80,7 @@ export function Studio({
             <p className="flex gap-2">
               <AlertTriangle className="size-4 shrink-0 text-red-500" /> {x.authErr[authError]}
             </p>
-            {authError === "owner" && authDetail ? (
+            {(authError === "owner" || authError === "brand") && authDetail ? (
               <div className="space-y-1 border-t border-red-500/20 pt-2 text-xs leading-relaxed">
                 {authDetail.got ? (
                   <p>
