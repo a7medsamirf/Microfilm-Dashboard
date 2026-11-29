@@ -35,6 +35,8 @@ export interface AuthDetail {
   got: string | null;
   want: string[];
   source: string | null;
+  /** The channel the refused Brand Account could read, so it can be pasted in Vercel. */
+  channelId?: string | null;
 }
 
 export function Studio({
@@ -93,6 +95,14 @@ export function Studio({
                   <p>{x.ownerNoEmail}</p>
                 )}
                 {authDetail.reason === "noverified" ? <p>{x.ownerUnverified}</p> : null}
+                {authDetail.channelId ? (
+                  <p>
+                    {x.brandChannelId}{" "}
+                    <span dir="ltr" className="font-mono font-semibold">
+                      {authDetail.channelId}
+                    </span>
+                  </p>
+                ) : null}
                 <p>
                   {x.ownerWant}{" "}
                   <span dir="ltr" className="font-mono font-semibold">

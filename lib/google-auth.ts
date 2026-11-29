@@ -238,6 +238,8 @@ export interface AuthInfo {
   want: string[];
   /** Where the address came from: id_token or userinfo. */
   source?: string;
+  /** The channel this sign-in could read, when a Brand Account was refused. */
+  channelId?: string;
   at: number;
 }
 

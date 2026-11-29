@@ -23,10 +23,12 @@ export interface BrandCheck {
 }
 
 export async function brandOwnsChannel(accessToken: string): Promise<BrandCheck> {
-  const expected = await resolveOwnChannel();
-  if (!expected?.id) return { ok: false, channelId: null, expectedId: null };
+  // Ask what this token can read first: even when the answer is "no", the channel id it
+  // names is what the owner needs to paste into YOUTUBE_CHANNEL_ID, so never lose it.
   const mine = await detectOwnChannel(accessToken);
-  if (!mine?.id) return { ok: false, channelId: null, expectedId: expected.id };
+  const expected = await resolveOwnChannel();
+  if (!mine?.id) return { ok: false, channelId: null, expectedId: expected?.id ?? null };
+  if (!expected?.id) return { ok: false, channelId: mine.id, expectedId: null };
   const ok = mine.id === expected.id;
   if (ok) await rememberOwnChannel(mine);
   return { ok, channelId: mine.id, expectedId: expected.id };

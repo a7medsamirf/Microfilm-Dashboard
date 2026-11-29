@@ -85,6 +85,7 @@ export async function GET(req: Request) {
         got: who.email,
         want: maskedOwners(),
         source: check.expectedId ? "brand-account" : "brand-account-unknown-channel",
+        channelId: check.channelId ?? undefined,
       });
     }
     brand = true;

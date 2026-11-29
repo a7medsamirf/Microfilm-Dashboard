@@ -13,6 +13,7 @@
  */
 import { cookies } from "next/headers";
 import { ACCOUNTS_COOKIE, activeChannel, unsealVault } from "@/lib/accounts";
+import { channelIdFromHtml } from "@/lib/channel-html";
 import { getSession, refreshTokenFor, refreshAccessToken } from "@/lib/google-auth";
 import { kvCommand, kvConfig } from "@/lib/keyword-cache";
 
@@ -166,13 +167,29 @@ export async function resolveOwnChannel(): Promise<OwnChannel | null> {
 
   const handle = env("YOUTUBE_CHANNEL_HANDLE");
   const key = env("YOUTUBE_API_KEY");
+
+  // The public channel page first: it costs no quota, so it still works when the daily
+  // quota is gone (which is exactly when a sign-in must not fail).
+  if (handle) {
+    const scraped = await handleChannelId(handle);
+    if (scraped) {
+      const value: OwnChannel = {
+        id: scraped,
+        title: "",
+        handle,
+        thumbnail: "",
+        source: "env-handle",
+        at: Date.now(),
+      };
+      await rememberOwnChannel(value);
+      return value;
+    }
+  }
+
+  // Then the Data API, which also brings the channel's title.
   if (handle && key) {
     try {
-      const qs = new URLSearchParams({
-        key,
-        part: "id,snippet",
-        forHandle: handle.replace(/^@/, ""),
-      });
+      const qs = new URLSearchParams({ key, part: "id,snippet", forHandle: handle.replace(/^@/, "") });
       const res = await fetch(`${API}/channels?${qs.toString()}`, { cache: "no-store" });
       if (res.ok) {
         const data = (await res.json()) as { items?: unknown[] };
@@ -184,7 +201,31 @@ export async function resolveOwnChannel(): Promise<OwnChannel | null> {
         }
       }
     } catch {
-      return null;
+      /* the page attempt above is the fallback */
+    }
+  }
+  return null;
+}
+
+/**
+ * Turn @handle into UC... without the Data API: YouTube's public channel page carries the
+ * id in its metadata. Costs no quota, so it still works when the daily quota is gone.
+ */
+export async function handleChannelId(handle: string): Promise<string | null> {
+  const clean = handle.replace(/^@/, "").trim();
+  if (!clean) return null;
+  for (const url of [`https://www.youtube.com/@${clean}`, `https://www.youtube.com/c/${clean}`]) {
+    try {
+      const res = await fetch(url, {
+        headers: { "user-agent": "Mozilla/5.0 (compatible; microfilm-dashboard/1.0)" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) continue;
+      const id = channelIdFromHtml(await res.text());
+      if (id) return id;
+    } catch {
+      /* try the next shape */
     }
   }
   return null;
