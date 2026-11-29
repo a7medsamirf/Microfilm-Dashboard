@@ -64,7 +64,7 @@ const ar = {
   setup5: "اعمل Redeploy وافتح الصفحة دي واضغط تسجيل الدخول.",
   setupMissing: "الناقص دلوقتي: {m}",
   signinTitle: "سجّل دخول بحساب Google بتاع القناة",
-  signinBody: "هنطلب صلاحيات قراءة فقط (YouTube Analytics و YouTube للقراءة). مفيش أي صلاحية تعديل أو أرباح. بس الإيميل المحدد في GOOGLE_OWNER_EMAIL هيقدر يشوف الأرقام.",
+  signinBody: "هنطلب صلاحيات قراءة فقط (YouTube Analytics و YouTube للقراءة). مفيش أي صلاحية تعديل أو أرباح. بس الإيميل المحدد في GOOGLE_OWNER_EMAIL هيقدر يشوف الأرقام. لو عندك أكتر من حساب Google، اختار الحساب اللي إيميله هو نفسه اللي في GOOGLE_OWNER_EMAIL.",
   signinBtn: "تسجيل الدخول بـ Google",
   authErr: {
     denied: "ألغيت الموافقة في Google.",
@@ -73,6 +73,13 @@ const ar = {
     owner: "الحساب ده مش هو الإيميل المسموح (GOOGLE_OWNER_EMAIL).",
     config: "إعدادات Google ناقصة.",
   } as Record<string, string>,
+  ownerGot: "الإيميل اللي رجع من Google:",
+  ownerWant: "الإيميل المسموح في GOOGLE_OWNER_EMAIL:",
+  ownerNoEmail: "Google ما رجّعش إيميل مع التوكن، فمش عارفين الحساب اللي دخلت بيه.",
+  ownerUnverified: "Google بيقول إن الإيميل ده مش متأكَّد (email_verified = false).",
+  ownerSource: "مصدر الإيميل: {s}.",
+  ownerHint:
+    "اتأكد من حاجتين: (1) في شاشة اختيار الحساب اخترت نفس الحساب اللي إيميله هو اللي في GOOGLE_OWNER_EMAIL، ولو عندك أكتر من حساب جرّب تسجيل خروج من Google الأول أو استخدم نافذة خاصة. (2) القيمة في Vercel مكتوبة صح، من غير علامات تنصيص ومن غير مسافات. بعد أي تعديل اعمل Redeploy.",
   errTitle: "حصلت مشكلة في قراءة البيانات",
   err: {
     no_refresh: "Google ما رجّعش refresh token. سجّل خروج وادخل تاني ووافق على كل الصلاحيات (أو شيل صلاحية اللوحة من myaccount.google.com/permissions وجرّب).",
@@ -151,7 +158,7 @@ const en: typeof ar = {
   setup5: "Redeploy, open this page and click sign in.",
   setupMissing: "Still missing: {m}",
   signinTitle: "Sign in with the channel's Google account",
-  signinBody: "Read-only permissions only (YouTube Analytics and YouTube read-only). No edit or revenue scope. Only the email set in GOOGLE_OWNER_EMAIL can see the numbers.",
+  signinBody: "Read-only permissions only (YouTube Analytics and YouTube read-only). No edit or revenue scope. Only the email set in GOOGLE_OWNER_EMAIL can see the numbers. If you have several Google accounts, pick the one whose address is exactly the GOOGLE_OWNER_EMAIL value.",
   signinBtn: "Sign in with Google",
   authErr: {
     denied: "You cancelled the Google consent.",
@@ -160,6 +167,13 @@ const en: typeof ar = {
     owner: "That account is not the allowed email (GOOGLE_OWNER_EMAIL).",
     config: "Google settings are incomplete.",
   },
+  ownerGot: "Google returned:",
+  ownerWant: "Allowed owner in GOOGLE_OWNER_EMAIL:",
+  ownerNoEmail: "Google returned no email with the token, so the account is unknown.",
+  ownerUnverified: "Google reports this address as unverified (email_verified = false).",
+  ownerSource: "Email source: {s}.",
+  ownerHint:
+    "Check two things: (1) on the account chooser you picked the account whose address is the one in GOOGLE_OWNER_EMAIL; if you have several Google accounts, sign out of Google first or use a private window. (2) The Vercel value is typed correctly, with no quotes and no spaces. Redeploy after any change.",
   errTitle: "Could not read the data",
   err: {
     no_refresh: "Google returned no refresh token. Sign out, sign in again and accept every permission (or remove the app at myaccount.google.com/permissions and retry).",

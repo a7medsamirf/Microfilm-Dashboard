@@ -145,6 +145,7 @@ const ar = {
   "nav.achievements": "الإنجازات",
   "nav.video": "بيانات الفيديو",
   "nav.studio": "تحليلات القناة",
+  "nav.settings": "الإعدادات",
 
   "setup.title": "الميزة دي محتاجة مفتاح YouTube Data API",
   "setup.body": "البيانات الحية (بحث الكلمات، الترندات، إحصائيات المنافسين) بتشتغل بمفتاح يوتيوب المجاني. الإعداد مرة واحدة بس:",
@@ -552,6 +553,7 @@ const en: Record<keyof Dict, string> = {
   "nav.achievements": "Achievements",
   "nav.video": "Video metadata",
   "nav.studio": "Channel analytics",
+  "nav.settings": "Settings",
 
   "setup.title": "This feature needs a YouTube Data API key",
   "setup.body": "Live data (keyword research, trends, competitor stats) runs on the free YouTube API key. One-time setup:",

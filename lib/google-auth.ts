@@ -1,5 +1,14 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import {
+  emailFromIdToken,
+  emailFromUserInfo,
+  isOwnerEmail,
+  maskEmail,
+  normalizeEmail,
+  ownerEmails,
+  type TokenIdentity,
+} from "@/lib/owner";
 
 /**
  * Single-owner Google OAuth for the YouTube Analytics + Reporting APIs.
@@ -12,15 +21,23 @@ import { cookies } from "next/headers";
  */
 
 export const SCOPES = [
+  // openid + email are what make Google put the account's address in the id_token.
+  // Without them the token response carries no identity at all.
   "openid",
   "email",
+  "profile",
   "https://www.googleapis.com/auth/yt-analytics.readonly",
   "https://www.googleapis.com/auth/youtube.readonly",
 ];
 
 export const SESSION_COOKIE = "mf_studio";
 export const STATE_COOKIE = "mf_oauth_state";
+/** Short-lived note explaining a rejected sign-in, so the page can show both addresses. */
+export const AUTH_INFO_COOKIE = "mf_auth_info";
 const SESSION_DAYS = 30;
+const AUTH_INFO_MINUTES = 10;
+
+const USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
 
 export interface GoogleConfigState {
   hasClient: boolean;
@@ -30,7 +47,7 @@ export interface GoogleConfigState {
 
 export function googleConfig(): GoogleConfigState {
   const hasClient = !!(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
-  const hasOwner = !!process.env.GOOGLE_OWNER_EMAIL?.trim();
+  const hasOwner = ownerEmails().length > 0;
   return { hasClient, hasOwner, ready: hasClient && hasOwner };
 }
 
@@ -88,7 +105,9 @@ export function authUrl(origin: string, state: string): string {
     response_type: "code",
     scope: SCOPES.join(" "),
     access_type: "offline",
-    prompt: "consent",
+    // select_account makes Google show the account picker instead of silently reusing
+    // whichever Google session the browser already has (a common cause of "wrong account").
+    prompt: "consent select_account",
     include_granted_scopes: "true",
     state,
   });
@@ -100,6 +119,7 @@ interface TokenResponse {
   refresh_token?: string;
   id_token?: string;
   expires_in?: number;
+  scope?: string;
   error?: string;
   error_description?: string;
 }
@@ -130,23 +150,37 @@ export async function refreshAccessToken(refreshToken: string): Promise<string> 
   return r.access_token;
 }
 
-/** The id_token comes straight from Google's token endpoint over TLS, so reading its claims is enough here. */
-export function emailFromIdToken(idToken: string | undefined): { email: string; verified: boolean } | null {
+/** Ask Google who the access token belongs to. Used when the id_token carries no address. */
+export async function identityFromUserInfo(accessToken: string): Promise<TokenIdentity | null> {
   try {
-    if (!idToken) return null;
-    const payload = JSON.parse(Buffer.from(idToken.split(".")[1], "base64url").toString("utf8"));
-    return { email: String(payload.email || "").toLowerCase(), verified: payload.email_verified === true };
+    const res = await fetch(USERINFO_URL, {
+      headers: { authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    return emailFromUserInfo(await res.json());
   } catch {
     return null;
   }
 }
 
-export function isOwner(email: string): boolean {
-  const owners = (process.env.GOOGLE_OWNER_EMAIL || "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  return owners.includes(email.toLowerCase());
+/**
+ * The account that just signed in.
+ *
+ * Primary source is the id_token (Google always returns one because we ask for openid).
+ * If it is missing, or has no email claim, ask the userinfo endpoint with the access
+ * token. Both paths come from Google over TLS, so the address is trustworthy either way;
+ * `email_verified: false` is still honoured as a rejection.
+ */
+export async function resolveIdentity(tokens: TokenResponse): Promise<TokenIdentity | null> {
+  const fromToken = emailFromIdToken(tokens.id_token);
+  if (fromToken?.email) return fromToken;
+  if (tokens.access_token) return identityFromUserInfo(tokens.access_token);
+  return null;
+}
+
+export function isOwner(email: string | null | undefined): boolean {
+  return isOwnerEmail(email);
 }
 
 export interface Session {
@@ -156,7 +190,7 @@ export interface Session {
 }
 
 export function newSessionValue(email: string, rt?: string): string {
-  return seal({ email, rt, exp: Date.now() + SESSION_DAYS * 86400_000 } satisfies Session);
+  return seal({ email: normalizeEmail(email), rt, exp: Date.now() + SESSION_DAYS * 86400_000 } satisfies Session);
 }
 
 export const sessionCookieOptions = {
@@ -178,3 +212,44 @@ export async function getSession(): Promise<Session | null> {
 export function refreshTokenFor(session: Session): string | null {
   return process.env.GOOGLE_REFRESH_TOKEN?.trim() || session.rt || null;
 }
+
+// ---------- rejected sign-in note ----------
+
+export interface AuthInfo {
+  /** Which check failed: "owner" | "noverified" | "noemail". */
+  reason: string;
+  /** The address Google returned (full: it is the visitor's own account). */
+  got?: string;
+  /** The configured owners, already masked. */
+  want: string[];
+  /** Where the address came from: id_token or userinfo. */
+  source?: string;
+  at: number;
+}
+
+export function newAuthInfoValue(info: Omit<AuthInfo, "at">): string {
+  return seal({ ...info, at: Date.now() } satisfies AuthInfo);
+}
+
+export const authInfoCookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax" as const,
+  path: "/",
+  maxAge: AUTH_INFO_MINUTES * 60,
+};
+
+/** Read (and validate) the note left by the callback. Expired or foreign notes are ignored. */
+export async function getAuthInfo(): Promise<AuthInfo | null> {
+  const jar = await cookies();
+  const info = unseal<AuthInfo>(jar.get(AUTH_INFO_COOKIE)?.value);
+  if (!info || !info.at || Date.now() - info.at > AUTH_INFO_MINUTES * 60_000) return null;
+  return info;
+}
+
+/** Owner addresses as they can be shown in an error message or a debug response. */
+export function maskedOwners(): string[] {
+  return ownerEmails().map(maskEmail);
+}
+
+export { maskEmail };

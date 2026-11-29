@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Rocket,
   Search,
+  Settings,
   Sun,
   Siren,
   Trophy,
@@ -39,6 +40,7 @@ const NAV = [
   { href: "/achievements", key: "nav.achievements", icon: Award },
   { href: "/video", key: "nav.video", icon: FileSearch },
   { href: "/studio", key: "nav.studio", icon: BarChart3 },
+  { href: "/settings", key: "nav.settings", icon: Settings },
 ] as const;
 
 function NavItems({ onNavigate }: { onNavigate?: () => void }) {

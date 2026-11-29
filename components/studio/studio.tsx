@@ -29,7 +29,24 @@ function fmtDur(sec: number) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export function Studio({ state, authError, reportingFlag }: { state: StudioState; authError: string | null; reportingFlag: string | null }) {
+export interface AuthDetail {
+  reason: string;
+  got: string | null;
+  want: string[];
+  source: string | null;
+}
+
+export function Studio({
+  state,
+  authError,
+  authDetail,
+  reportingFlag,
+}: {
+  state: StudioState;
+  authError: string | null;
+  authDetail?: AuthDetail | null;
+  reportingFlag: string | null;
+}) {
   const { lang } = usePrefs();
   const x = studioTexts[lang];
 
@@ -58,8 +75,33 @@ export function Studio({ state, authError, reportingFlag }: { state: StudioState
 
       {authError && x.authErr[authError] ? (
         <Card className="border-red-500/30 bg-red-500/5">
-          <CardContent className="flex gap-2 p-4 text-sm">
-            <AlertTriangle className="size-4 shrink-0 text-red-500" /> {x.authErr[authError]}
+          <CardContent className="space-y-2 p-4 text-sm">
+            <p className="flex gap-2">
+              <AlertTriangle className="size-4 shrink-0 text-red-500" /> {x.authErr[authError]}
+            </p>
+            {authError === "owner" && authDetail ? (
+              <div className="space-y-1 border-t border-red-500/20 pt-2 text-xs leading-relaxed">
+                {authDetail.got ? (
+                  <p>
+                    {x.ownerGot}{" "}
+                    <span dir="ltr" className="font-mono font-semibold">
+                      {authDetail.got}
+                    </span>
+                  </p>
+                ) : (
+                  <p>{x.ownerNoEmail}</p>
+                )}
+                {authDetail.reason === "noverified" ? <p>{x.ownerUnverified}</p> : null}
+                <p>
+                  {x.ownerWant}{" "}
+                  <span dir="ltr" className="font-mono font-semibold">
+                    {authDetail.want.length ? authDetail.want.join(" , ") : "(none)"}
+                  </span>
+                </p>
+                {authDetail.source ? <p className="text-muted-foreground">{fill(x.ownerSource, { s: authDetail.source })}</p> : null}
+                <p className="text-muted-foreground">{x.ownerHint}</p>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}
