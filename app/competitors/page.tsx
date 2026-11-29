@@ -15,6 +15,7 @@ export default async function Page() {
     live = latest.map(({ channel, video }) => ({
       channel,
       latestTitle: video?.title ?? null,
+      latestThumb: video?.thumbnail ?? null,
       latestViews: video?.views ?? null,
       latestId: video?.id ?? null,
     }));

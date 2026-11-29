@@ -27,7 +27,7 @@ const ar = {
   checkRedirect: "في نفس الـ OAuth client ضيف Redirect URI بالظبط زي اللي تحت، وبعد أي تعديل اعمل Redeploy.",
   checkSession: "مستحسن تضيف SESSION_SECRET (نص عشوائي طويل) لتشفير كوكي الجلسة.",
   checkYoutubeKey: "ضيف YOUTUBE_API_KEY من نفس المشروع بعد تفعيل YouTube Data API v3.",
-  checkChannel: "ضيف YOUTUBE_CHANNEL_ID (UC...) أو YOUTUBE_CHANNEL_HANDLE (@...) عشان صفحات القناة تشتغل.",
+  checkChannel: "سجّل دخول Google من هنا وهنعرف قناتك لوحدنا. أو ضيف YOUTUBE_CHANNEL_ID (UC...) أو YOUTUBE_CHANNEL_HANDLE (@...) كبديل.",
   checkSignIn: "سجّل دخول Google من هنا عشان تحليلات القناة تشتغل.",
 
   redirectTitle: "الـ Redirect URI اللي التطبيق مستنيه",
@@ -36,10 +36,28 @@ const ar = {
   redirectAuto: "القيمة دي محسوبة من دومين الموقع تلقائيًا.",
 
   ytTitle: "YouTube Data API",
+  cacheTitle: "كاش بحث الكلمات",
+  cacheBody:
+    "كل بحث في يوتيوب بيكلّف 100 وحدة من الكوتا اليومية، فكل نتيجة بتتحفظ 24 ساعة. لو فيه مخزن مشترك (Vercel KV أو Upstash) الحفظ بيفضل شغال حتى بعد ما السيرفر ينام أو تعمل Deploy جديد، وأي بحث متكرر على نفس الكلمة مش بياخد من الكوتا خالص.",
+  cacheStore: "المخزن المشترك",
+  cacheStoreOn: "متصل",
+  cacheStoreOff: "مش متصل (الحفظ على السيرفر بس)",
+  cacheTtl: "مدة الحفظ",
+  cacheHours: (n: number) => `${n} ساعة`,
+  cacheLimit: "حد البحث اليومي",
+  cacheHint: "إزاي توصّل Vercel KV في خطوات: في README-DEPLOY-AR، قسم الكاش والكوتا.",
   ytBody: "بحث الكلمات، الأفكار، الترندات، بيانات الفيديو، وإحصائيات القناة.",
   ytKey: "المفتاح (YOUTUBE_API_KEY)",
+  signInHint:
+    "اضغط «تسجيل الدخول بـ Google» واختار الحساب اللي عليه القناة. الحساب لازم يكون مكتوب في GOOGLE_OWNER_EMAIL، وإلا جوجل هترفض الدخول. القناة بتتعرف لوحدها بعد الدخول، مش محتاجة YOUTUBE_CHANNEL_ID.",
+  ownerImpossible: (e: string) =>
+    `الإيميل ${e} ده مش حساب حقيقي بيتسجل بيه الدخول (ده عنوان صفحة قديمة في جوجل)، فشيله من GOOGLE_OWNER_EMAIL وسيب الإيميل العادي بس.`,
   ytChannel: "القناة",
-  ytChannelNone: "مفيش معرّف ولا هاندل",
+  ytChannelNone: "لسه متعرفناش عليها، سجّل دخول Google أو ضيف YOUTUBE_CHANNEL_ID",
+  ytChannelAuto: "اتعرفت تلقائي من حسابك",
+  ytChannelEnv: "من متغيرات Vercel",
+  ytChannelCached: "محفوظة من آخر مرة",
+  ytChannelDetecting: "بنحاول نعرفها من حسابك…",
   ytCompetitors: "قنوات منافسين",
   ytMockOn: "YOUTUBE_MOCK=1 شغال، فالبيانات تجريبية مش حقيقية.",
 
@@ -113,7 +131,7 @@ const en: typeof ar = {
   checkRedirect: "In that same OAuth client add the Redirect URI exactly as shown below, then Redeploy after any change.",
   checkSession: "Recommended: add SESSION_SECRET (a long random string) to encrypt the session cookie.",
   checkYoutubeKey: "Add YOUTUBE_API_KEY from the same project after enabling YouTube Data API v3.",
-  checkChannel: "Add YOUTUBE_CHANNEL_ID (UC...) or YOUTUBE_CHANNEL_HANDLE (@...) so the channel pages work.",
+  checkChannel: "Sign in with Google here and the channel is detected for you. Or set YOUTUBE_CHANNEL_ID (UC...) / YOUTUBE_CHANNEL_HANDLE (@...) as an override.",
   checkSignIn: "Sign in with Google here so channel analytics can load.",
 
   redirectTitle: "The Redirect URI the app expects",
@@ -122,10 +140,28 @@ const en: typeof ar = {
   redirectAuto: "This value is derived from the site's domain automatically.",
 
   ytTitle: "YouTube Data API",
+  cacheTitle: "Keyword search cache",
+  cacheBody:
+    "Every YouTube search costs 100 of the daily quota units, so each answer is kept for 24 hours. With a shared store (Vercel KV or Upstash) the cache survives cold starts and redeploys, and repeating a keyword costs nothing at all.",
+  cacheStore: "Shared store",
+  cacheStoreOn: "Connected",
+  cacheStoreOff: "Not connected (this server only)",
+  cacheTtl: "Kept for",
+  cacheHours: (n: number) => `${n} hours`,
+  cacheLimit: "Daily search limit",
+  cacheHint: "How to connect Vercel KV, step by step: README-DEPLOY-AR, the cache section.",
   ytBody: "Keyword research, ideas, trends, video metadata and channel stats.",
   ytKey: "Key (YOUTUBE_API_KEY)",
+  signInHint:
+    "Press Sign in with Google and pick the account that owns the channel. That address must be listed in GOOGLE_OWNER_EMAIL, or Google's callback will reject it. The channel is detected after sign-in, so YOUTUBE_CHANNEL_ID is not needed.",
+  ownerImpossible: (e: string) =>
+    `${e} is a Google page identity, not an account that can sign in, so remove it from GOOGLE_OWNER_EMAIL and keep the normal address.`,
   ytChannel: "Channel",
-  ytChannelNone: "No id and no handle",
+  ytChannelNone: "Not known yet: sign in with Google, or set YOUTUBE_CHANNEL_ID",
+  ytChannelAuto: "detected from your account",
+  ytChannelEnv: "from Vercel env vars",
+  ytChannelCached: "remembered from last time",
+  ytChannelDetecting: "detecting from your account…",
   ytCompetitors: "Competitor channels",
   ytMockOn: "YOUTUBE_MOCK=1 is on, so the data is sample data, not real.",
 

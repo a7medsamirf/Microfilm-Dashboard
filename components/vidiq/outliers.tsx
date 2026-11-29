@@ -8,7 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { SectionHeading } from "@/components/section-heading";
 import { usePrefs } from "@/components/prefs";
 import { SetupCard } from "@/components/vidiq/setup-card";
-import { HonestNote, Thumb } from "@/components/vidiq/score";
+import { HonestNote, VideoThumb } from "@/components/vidiq/score";
 import { fmtCompact, fmtNumber } from "@/lib/format";
 import { findOutliers, type OutlierRow, type OutlierVideo } from "@/lib/vidiq";
 
@@ -59,7 +59,12 @@ function Row({
 }) {
   return (
     <div className="flex items-start gap-3 px-3 py-2.5 sm:px-4">
-      <Thumb title={row.video.title} />
+      <VideoThumb
+        id={row.video.id}
+        title={row.video.title}
+        thumbnail={row.video.thumbnail}
+        className="w-20 sm:w-24"
+      />
       <div className="min-w-0 flex-1">
         <a
           href={`https://www.youtube.com/watch?v=${row.video.id}`}

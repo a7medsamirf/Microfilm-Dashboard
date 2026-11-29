@@ -13,6 +13,7 @@ const lean = (v: {
   publishedAt: string;
   views: number;
   durationSec: number;
+  thumbnail?: string;
 }): OutlierVideo => ({
   id: v.id,
   title: v.title,
@@ -20,6 +21,7 @@ const lean = (v: {
   publishedAt: v.publishedAt,
   views: v.views,
   durationSec: v.durationSec,
+  thumbnail: v.thumbnail ?? "",
 });
 
 export default async function OutliersPage() {

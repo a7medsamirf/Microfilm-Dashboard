@@ -3,15 +3,19 @@
  *
  * Env:
  *   YOUTUBE_API_KEY        required for every live feature here
- *   YOUTUBE_CHANNEL_ID     the channel's UC... id (preferred)
- *   YOUTUBE_CHANNEL_HANDLE fallback: @handle, resolved through the API
+ *   YOUTUBE_CHANNEL_ID     optional override: the channel's UC... id
+ *   YOUTUBE_CHANNEL_HANDLE optional fallback: @handle, resolved through the API
  *   YOUTUBE_MOCK=1         local dev: serve fixture data, no network calls
+ *
+ * The owner's channel is detected from his Google session (channels.list?mine=true)
+ * when no id is set in env; see lib/own-channel.ts for the full order.
  *
  * Everything degrades to `null` / empty lists so pages can show the
  * Arabic setup card instead of breaking.
  */
 
 import * as mock from "./youtube-mock";
+import { resolveOwnChannel, type OwnChannel } from "./own-channel";
 
 export interface YtVideo {
   id: string;
@@ -48,8 +52,6 @@ export interface TrendingBundle {
 
 const API = "https://www.googleapis.com/youtube/v3";
 const KEY = (process.env.YOUTUBE_API_KEY || "").trim();
-const CHANNEL_ID = (process.env.YOUTUBE_CHANNEL_ID || "").trim();
-const CHANNEL_HANDLE = (process.env.YOUTUBE_CHANNEL_HANDLE || "").trim();
 const USE_MOCK = process.env.YOUTUBE_MOCK === "1";
 
 /** True when live YouTube features can run (real key or explicit mock mode). */
@@ -64,7 +66,17 @@ export function ytMocked(): boolean {
 const UA = "microfilm-dashboard/1.0 (+https://microfilm-dashboard.vercel.app)";
 
 /** Why a YouTube call failed, in terms a screen can explain. */
-export type YtErrorCode = "no_key" | "quota" | "key" | "disabled" | "forbidden" | "not_found" | "network" | "http";
+export type YtErrorCode =
+  | "no_key"
+  | "quota"
+  | "key"
+  | "disabled"
+  | "forbidden"
+  | "not_found"
+  | "network"
+  | "http"
+  /** Our own daily search budget, not Google's error. */
+  | "budget";
 export interface YtError {
   code: YtErrorCode;
   status?: number;
@@ -206,20 +218,28 @@ export function parseDuration(iso: string): number {
   return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
 }
 
-/** Resolve the owner's channel id: env id, else env handle via API. */
-export async function resolveChannelId(): Promise<string | null> {
-  if (USE_MOCK) return mock.CHANNEL_ID;
-  if (CHANNEL_ID) return CHANNEL_ID;
-  if (CHANNEL_HANDLE && KEY) {
-    const data = await yt<{ items?: unknown[] }>(
-      "channels",
-      { part: "id", forHandle: CHANNEL_HANDLE.replace(/^@/, "") },
-      86400,
-    );
-    const item = data?.items?.[0] as { id?: string } | undefined;
-    return item?.id ?? null;
+/**
+ * The owner's channel: env override, else his stored detection, else his live
+ * Google session, else the env @handle. Detection is cached, so it costs quota once.
+ */
+export async function getOwnChannel(): Promise<OwnChannel | null> {
+  if (USE_MOCK) {
+    return {
+      id: mock.CHANNEL_ID,
+      title: mock.ownChannel.title,
+      handle: mock.ownChannel.handle,
+      thumbnail: mock.ownChannel.thumbnail,
+      source: "session",
+      at: 0,
+    };
   }
-  return null;
+  return resolveOwnChannel();
+}
+
+/** Resolve the owner's channel id, or null when it is not known yet. */
+export async function resolveChannelId(): Promise<string | null> {
+  const own = await getOwnChannel();
+  return own?.id ?? null;
 }
 
 /** Full statistics for a set of video ids (snippet + statistics + contentDetails). */

@@ -6,12 +6,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { SectionHeading } from "@/components/section-heading";
 import { usePrefs } from "@/components/prefs";
 import { SetupCard } from "@/components/vidiq/setup-card";
-import { HonestNote, Thumb } from "@/components/vidiq/score";
+import { HonestNote, VideoThumb } from "@/components/vidiq/score";
 import { fmtCompact, fmtNumber } from "@/lib/format";
 
 export interface AlertItem {
   id: string;
   title: string;
+  thumbnail?: string;
   channelTitle: string;
   views: number;
   viewsPerDay: number;
@@ -47,7 +48,7 @@ export function AlertsBoard({
         {alerts.map((alert) => (
           <Card key={alert.id}>
             <CardContent className="flex items-start gap-3 p-4">
-              <Thumb title={alert.title} />
+              <VideoThumb id={alert.id} title={alert.title} thumbnail={alert.thumbnail} className="w-20 sm:w-24" />
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex items-start justify-between gap-2">
                   <a

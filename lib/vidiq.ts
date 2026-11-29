@@ -214,7 +214,10 @@ export const SHORTS_MAX_SEC = 180;
 export type VideoKind = "short" | "long";
 
 /** The fields the outlier finder needs. A full YtVideo satisfies it, and pages can pass a lean copy. */
-export type OutlierVideo = Pick<YtVideo, "id" | "title" | "channelTitle" | "publishedAt" | "views" | "durationSec">;
+export type OutlierVideo = Pick<
+  YtVideo,
+  "id" | "title" | "channelTitle" | "publishedAt" | "views" | "durationSec" | "thumbnail"
+>;
 
 export function videoKind(video: OutlierVideo): VideoKind {
   return video.durationSec > 0 && video.durationSec <= SHORTS_MAX_SEC ? "short" : "long";
@@ -514,6 +517,8 @@ export function normArabic(value: string): string {
 export interface OwnKeywordRow {
   id: string;
   title: string;
+  /** YouTube thumbnail URL (or the local mock one); the row falls back to ytimg by id. */
+  thumbnail?: string;
   views: number;
   viewsPerHour: number;
   ageDays: number;
@@ -542,6 +547,7 @@ export function analyzeOwnUploads(query: string, videos: OutlierVideo[], now = D
     return {
       id: video.id,
       title: video.title,
+      thumbnail: video.thumbnail,
       views: video.views,
       viewsPerHour: Math.round(video.views / (age * 24)),
       ageDays: Math.round(age * 10) / 10,

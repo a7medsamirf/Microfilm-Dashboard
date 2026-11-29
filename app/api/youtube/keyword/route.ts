@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { analyzeKeyword, analyzeOwnUploads, type OwnKeywordMatch } from "@/lib/vidiq";
+import { analyzeKeyword, analyzeOwnUploads, type KeywordAnalysis, type OwnKeywordMatch } from "@/lib/vidiq";
+import {
+  CACHE_HOURS,
+  CACHE_TTL_SECONDS,
+  cacheStatus,
+  countSearch,
+  readCache,
+  writeCache,
+} from "@/lib/keyword-cache";
 import {
   getChannelUploads,
   getChannels,
@@ -11,21 +19,25 @@ import {
 } from "@/lib/youtube";
 
 /**
- * One keyword analysis. search.list costs 100 quota units, so:
- * - the answer is cached per instance for 6 hours (and in the Next data cache),
- * - a failure is returned with Google's own reason instead of an empty result,
- * - when the quota is gone we fall back to his own uploads (uploads playlist, ~4 units).
+ * One keyword analysis.
+ *
+ * search.list costs 100 of the 10,000 daily quota units, so the answer is kept for
+ * 24 hours in three layers (memory, then KV when configured, then YouTube). A repeat
+ * search inside that window never touches the API. Failures come back with Google's
+ * own reason, and when the quota is gone we fall back to his own uploads (~4 units).
  */
-const CACHE_TTL_MS = 6 * 60 * 60_000;
-const cache = new Map<string, { at: number; body: KeywordResponse }>();
 
-interface KeywordResponse {
+export interface KeywordResponse {
   configured: true;
-  analysis?: ReturnType<typeof analyzeKeyword>;
+  analysis?: KeywordAnalysis;
   error?: YtError;
   own?: OwnKeywordMatch | null;
-  quota?: { exhausted: boolean; resetsAt: string | null };
+  quota?: { exhausted: boolean; resetsAt: string | null; searchesToday?: number; dailyLimit?: number };
   cached?: boolean;
+  cache?: "memory" | "kv" | "youtube";
+  savedAt?: string;
+  ttlHours?: number;
+  persistent?: boolean;
 }
 
 async function ownFallback(q: string): Promise<OwnKeywordMatch | null> {
@@ -40,6 +52,11 @@ async function ownFallback(q: string): Promise<OwnKeywordMatch | null> {
   }
 }
 
+function withStatus(partial: KeywordResponse): KeywordResponse {
+  const status = cacheStatus();
+  return { ttlHours: CACHE_HOURS, persistent: status.kv, ...partial };
+}
+
 export async function GET(req: NextRequest) {
   if (!ytConfigured()) {
     return NextResponse.json({ configured: false });
@@ -49,24 +66,64 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ configured: true, error: { code: "http", message: "empty_query" } }, { status: 400 });
   }
 
-  const key = q.toLowerCase();
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
-    return NextResponse.json({ ...hit.body, cached: true });
+  const hit = await readCache(q);
+  if (hit) {
+    return NextResponse.json(
+      withStatus({
+        configured: true,
+        analysis: hit.payload.analysis,
+        cached: true,
+        cache: hit.source,
+        savedAt: hit.payload.savedAt,
+      }),
+    );
   }
 
-  const { videos, error } = await searchVideosDetailed(q, { days: 180, order: "relevance", max: 25, revalidate: 21600 });
+  const counter = await countSearch();
+  if (counter?.blocked) {
+    return NextResponse.json(
+      withStatus({
+        configured: true,
+        error: { code: "budget", message: `daily search limit ${counter.limit} reached` },
+        quota: { exhausted: false, resetsAt: null, searchesToday: counter.today, dailyLimit: counter.limit },
+      }),
+      { status: 429 },
+    );
+  }
+
+  const { videos, error } = await searchVideosDetailed(q, {
+    days: 180,
+    order: "relevance",
+    max: 25,
+    revalidate: CACHE_TTL_SECONDS,
+  });
   if (error) {
     const own = await ownFallback(q);
     return NextResponse.json(
-      { configured: true, error, own, quota: quotaState() } satisfies KeywordResponse,
+      withStatus({
+        configured: true,
+        error,
+        own,
+        quota: { ...quotaState(), searchesToday: counter?.today, dailyLimit: counter?.limit },
+      }),
       { status: 502 },
     );
   }
 
   const channelIds = [...new Set(videos.map((v) => v.channelId).filter(Boolean))];
   const channels = await getChannels(channelIds, 86400);
-  const body: KeywordResponse = { configured: true, analysis: analyzeKeyword(q, videos, channels) };
-  cache.set(key, { at: Date.now(), body });
-  return NextResponse.json(body);
+  const savedAt = new Date().toISOString();
+  const analysis = analyzeKeyword(q, videos, channels);
+  await writeCache(q, { query: q, analysis, savedAt });
+
+  return NextResponse.json(
+    withStatus({
+      configured: true,
+      analysis,
+      cached: false,
+      cache: "youtube",
+      savedAt,
+      quota: { exhausted: false, resetsAt: null, searchesToday: counter?.today, dailyLimit: counter?.limit },
+    }),
+  );
 }

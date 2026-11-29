@@ -9,7 +9,7 @@ import { Progress } from "@/components/ui/progress";
 import { SectionHeading } from "@/components/section-heading";
 import { usePrefs } from "@/components/prefs";
 import { SetupCard } from "@/components/vidiq/setup-card";
-import { HonestNote, ScorePill, Thumb, VideoThumb } from "@/components/vidiq/score";
+import { HonestNote, ScorePill, VideoThumb } from "@/components/vidiq/score";
 import { fmtCompact, fmtNumber } from "@/lib/format";
 import type { KeywordAnalysis, KeywordVideo, OwnKeywordMatch, TagStat } from "@/lib/vidiq";
 
@@ -26,6 +26,15 @@ export function KeywordsTool({
   const [error, setError] = useState<{ code: string; message?: string; reason?: string } | null>(null);
   const [own, setOwn] = useState<OwnKeywordMatch | null>(null);
   const [resetsAt, setResetsAt] = useState<string | null>(null);
+  const [cacheInfo, setCacheInfo] = useState<{
+    cached: boolean;
+    source: string;
+    savedAt?: string;
+    ttlHours?: number;
+    persistent?: boolean;
+    searchesToday?: number;
+    dailyLimit?: number;
+  } | null>(null);
   const [missingKey, setMissingKey] = useState(!configured);
   const [analysis, setAnalysis] = useState<KeywordAnalysis | null>(null);
 
@@ -37,6 +46,7 @@ export function KeywordsTool({
     setError(null);
     setOwn(null);
     setResetsAt(null);
+    setCacheInfo(null);
     try {
       const res = await fetch(`/api/youtube/keyword?q=${encodeURIComponent(value)}`, { cache: "no-store" });
       const json = (await res.json()) as {
@@ -44,7 +54,12 @@ export function KeywordsTool({
         analysis?: KeywordAnalysis;
         error?: { code: string; message?: string; reason?: string };
         own?: OwnKeywordMatch | null;
-        quota?: { exhausted: boolean; resetsAt: string | null };
+        quota?: { exhausted: boolean; resetsAt: string | null; searchesToday?: number; dailyLimit?: number };
+        cached?: boolean;
+        cache?: string;
+        savedAt?: string;
+        ttlHours?: number;
+        persistent?: boolean;
       };
       if (json.configured === false) {
         setMissingKey(true);
@@ -56,10 +71,29 @@ export function KeywordsTool({
         setError(json.error);
         setOwn(json.own ?? null);
         setResetsAt(json.quota?.resetsAt ?? null);
+        setCacheInfo(
+          json.quota?.searchesToday || json.quota?.dailyLimit
+            ? {
+                cached: false,
+                source: "",
+                searchesToday: json.quota?.searchesToday,
+                dailyLimit: json.quota?.dailyLimit,
+              }
+            : null,
+        );
         return;
       }
       if (!res.ok || !json.analysis) throw new Error("bad");
       setAnalysis(json.analysis);
+      setCacheInfo({
+        cached: Boolean(json.cached),
+        source: json.cache ?? "",
+        savedAt: json.savedAt,
+        ttlHours: json.ttlHours,
+        persistent: json.persistent,
+        searchesToday: json.quota?.searchesToday,
+        dailyLimit: json.quota?.dailyLimit,
+      });
     } catch (e) {
       setError({ code: "network", message: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -108,7 +142,13 @@ export function KeywordsTool({
       </div>
 
       {missingKey ? <SetupCard /> : null}
-      {error ? <KeywordError error={error} resetsAt={resetsAt} onRetry={() => void run(q)} retrying={loading} /> : null}
+      {error ? <KeywordError
+        error={error}
+        resetsAt={resetsAt}
+        limit={cacheInfo?.dailyLimit}
+        onRetry={() => void run(q)}
+        retrying={loading}
+      /> : null}
       {error && own ? <OwnFallback own={own} /> : null}
       {analysis && analysis.results === 0 ? (
         <p className="text-danger text-xs font-semibold">{t("kw.noResults")}</p>
@@ -170,9 +210,12 @@ export function KeywordsTool({
             </CardContent>
           </Card>
 
-          <p className="text-muted-foreground text-[11px] font-semibold">
-            {analysis.results} {t("kw.results")}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="text-muted-foreground text-[11px] font-semibold">
+              {analysis.results} {t("kw.results")}
+            </p>
+            {cacheInfo ? <CacheLine info={cacheInfo} /> : null}
+          </div>
 
           {analysis.tags.length ? (
             <TagPanel
@@ -202,6 +245,45 @@ export function KeywordsTool({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** One line telling him whether this answer was saved, and whether it survives a restart. */
+function CacheLine({
+  info,
+}: {
+  info: {
+    cached: boolean;
+    source: string;
+    savedAt?: string;
+    ttlHours?: number;
+    persistent?: boolean;
+    searchesToday?: number;
+    dailyLimit?: number;
+  };
+}) {
+  const { t, lang } = usePrefs();
+  const saved = info.savedAt
+    ? new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-US", {
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date(info.savedAt))
+    : null;
+
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <Badge variant={info.cached ? "success" : "outline"} className="gap-1 text-[10px]">
+        {info.cached ? t("kw.cacheHit", { t: saved ?? "" }) : t("kw.cacheNew", { h: info.ttlHours ?? 24 })}
+      </Badge>
+      {info.searchesToday && info.dailyLimit ? (
+        <span className="text-muted-foreground text-[10px]" dir="auto">
+          {t("kw.searchesToday", { n: info.searchesToday, m: info.dailyLimit })}
+        </span>
+      ) : null}
+      {info.persistent === false ? <span className="text-warning text-[10px]">{t("kw.cacheMemory")}</span> : null}
+    </span>
   );
 }
 
@@ -440,17 +522,22 @@ function ResultCard({ video }: { video: KeywordVideo }) {
 function KeywordError({
   error,
   resetsAt,
+  limit,
   onRetry,
   retrying,
 }: {
   error: { code: string; message?: string; reason?: string };
   resetsAt: string | null;
+  /** Our daily search budget, for the budget message. */
+  limit?: number;
   onRetry: () => void;
   retrying: boolean;
 }) {
-  const { t } = usePrefs();
+  const { t, lang } = usePrefs();
   const cause =
-    error.code === "quota"
+    error.code === "budget"
+      ? t("kw.err.budget", { n: limit ?? 80 })
+      : error.code === "quota"
       ? t("kw.err.quota")
       : error.code === "key"
         ? t("kw.err.key")
@@ -462,9 +549,12 @@ function KeywordError({
               ? t("kw.err.network")
               : t("kw.err.http");
   const resetText = resetsAt
-    ? new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(
-        new Date(resetsAt),
-      )
+    ? new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-US", {
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date(resetsAt))
     : null;
 
   return (
@@ -526,7 +616,7 @@ function OwnFallback({ own }: { own: OwnKeywordMatch }) {
             <div className="divide-y divide-border/60">
               {own.matched.slice(0, 6).map((row) => (
                 <div key={row.id} className="flex items-center gap-3 py-2">
-                  <Thumb title={row.title} />
+                  <VideoThumb id={row.id} title={row.title} thumbnail={row.thumbnail} className="w-20" />
                   <div className="min-w-0 flex-1">
                     <a
                       href={`https://www.youtube.com/watch?v=${row.id}`}

@@ -34,9 +34,24 @@ export function parseOwnerList(raw: string | null | undefined): string[] {
   return [...new Set(out)];
 }
 
+/**
+ * Google page identities (`something@gpages.plusgoogle.com`, the address YouTube shows
+ * for an old Google+ page) look like emails but can never sign in, so they are kept out
+ * of the allowed list instead of silently breaking the callback.
+ */
+export function isPageIdentity(email: string | null | undefined): boolean {
+  const e = normalizeEmail(email);
+  return /@(?:[a-z0-9-]+\.)?plusgoogle\.com$/.test(e);
+}
+
+/** Entries in GOOGLE_OWNER_EMAIL that can never be used to sign in. */
+export function pageIdentityOwners(): string[] {
+  return parseOwnerList(process.env.GOOGLE_OWNER_EMAIL).filter(isPageIdentity);
+}
+
 /** The configured owners, read from the environment each call (Vercel can swap envs per request). */
 export function ownerEmails(): string[] {
-  return parseOwnerList(process.env.GOOGLE_OWNER_EMAIL);
+  return parseOwnerList(process.env.GOOGLE_OWNER_EMAIL).filter((e) => !isPageIdentity(e));
 }
 
 /**

@@ -6,12 +6,14 @@ import { Card, CardContent } from "@/components/ui/card";
 import { SectionHeading } from "@/components/section-heading";
 import { usePrefs } from "@/components/prefs";
 import { SetupCard } from "@/components/vidiq/setup-card";
+import { VideoThumb } from "@/components/vidiq/score";
 import { fmtCompact, fmtNumber } from "@/lib/format";
 import type { YtChannel } from "@/lib/youtube";
 
 export interface LiveCompetitor {
   channel: YtChannel;
   latestTitle: string | null;
+  latestThumb: string | null;
   latestViews: number | null;
   latestId: string | null;
 }
@@ -61,21 +63,31 @@ function ChannelCard({
           {t("compl.perSub")}: {fmtNumber(Math.round(perSub * 10) / 10, lang, 1)}
         </p>
         {item.latestTitle ? (
-          <div className="border-t border-border/60 pt-2">
-            <p className="text-muted-foreground text-[10px] font-semibold">{t("compl.latest")}</p>
-            <a
-              href={item.latestId ? `https://www.youtube.com/watch?v=${item.latestId}` : undefined}
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-brand block truncate text-xs font-bold"
-            >
-              {item.latestTitle}
-            </a>
-            {item.latestViews !== null ? (
-              <p className="text-muted-foreground text-[10px]">
-                {fmtCompact(item.latestViews, lang)} {t("common.views")}
-              </p>
+          <div className="flex items-start gap-3 border-t border-border/60 pt-2">
+            {item.latestId ? (
+              <VideoThumb
+                id={item.latestId}
+                title={item.latestTitle}
+                thumbnail={item.latestThumb ?? undefined}
+                className="w-20"
+              />
             ) : null}
+            <div className="min-w-0 flex-1">
+              <p className="text-muted-foreground text-[10px] font-semibold">{t("compl.latest")}</p>
+              <a
+                href={item.latestId ? `https://www.youtube.com/watch?v=${item.latestId}` : undefined}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-brand block truncate text-xs font-bold"
+              >
+                {item.latestTitle}
+              </a>
+              {item.latestViews !== null ? (
+                <p className="text-muted-foreground text-[10px]">
+                  {fmtCompact(item.latestViews, lang)} {t("common.views")}
+                </p>
+              ) : null}
+            </div>
           </div>
         ) : null}
       </CardContent>
@@ -97,7 +109,7 @@ export function CompetitorsPage({
   const { t } = usePrefs();
   const ownSubs = own?.subscribers ?? null;
   const items: LiveCompetitor[] = [
-    ...(own ? [{ channel: own, latestTitle: null, latestViews: null, latestId: null }] : []),
+    ...(own ? [{ channel: own, latestTitle: null, latestThumb: null, latestViews: null, latestId: null }] : []),
     ...live,
   ].sort((a, b) => b.channel.subscribers - a.channel.subscribers);
 

@@ -48,6 +48,8 @@ export interface GoogleConfigState {
 export function googleConfig(): GoogleConfigState {
   const hasClient = !!(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
   const hasOwner = ownerEmails().length > 0;
+  // With a shared store and no named owner, the first successful sign-in claims the
+  // deployment (see lib/owner-claim.ts), so the flow is still usable.
   return { hasClient, hasOwner, ready: hasClient && hasOwner };
 }
 

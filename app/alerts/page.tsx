@@ -21,6 +21,7 @@ export default async function AlertsPage() {
       alerts.push({
         id: video.id,
         title: video.title,
+        thumbnail: video.thumbnail,
         channelTitle: video.channelTitle,
         views: video.views,
         viewsPerDay: vpd,

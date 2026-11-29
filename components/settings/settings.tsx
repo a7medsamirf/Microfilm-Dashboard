@@ -7,6 +7,7 @@ import {
   BarChart3,
   Check,
   Copy,
+  Database,
   ExternalLink,
   Eye,
   FileText,
@@ -26,6 +27,7 @@ import { usePrefs } from "@/components/prefs";
 import { cn } from "@/lib/utils";
 import type { SettingsState } from "@/lib/settings";
 import { settingsTexts } from "@/components/settings/texts";
+import { fmtNumber } from "@/lib/format";
 
 type Tone = "ok" | "missing" | "partial" | "mock" | "idle";
 
@@ -255,6 +257,25 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
       <Card>
         <CardContent className="space-y-2 p-5">
           <h2 className="flex items-center gap-2 text-sm font-extrabold">
+            <Database className="text-brand size-4" /> {x.cacheTitle}
+          </h2>
+          <p className="text-muted-foreground text-xs leading-relaxed">{x.cacheBody}</p>
+          <div>
+            <Row label={x.cacheStore}>
+              <ToneBadge tone={state.cache.kv ? "ok" : "partial"}>
+                {state.cache.kv ? `${x.cacheStoreOn} · ${state.cache.provider ?? "kv"}` : x.cacheStoreOff}
+              </ToneBadge>
+            </Row>
+            <Row label={x.cacheTtl}>{x.cacheHours(state.cache.ttlHours)}</Row>
+            <Row label={x.cacheLimit}>{fmtNumber(state.cache.dailyLimit, lang)}</Row>
+          </div>
+          <p className="text-muted-foreground text-[11px]">{x.cacheHint}</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-2 p-5">
+          <h2 className="flex items-center gap-2 text-sm font-extrabold">
             <AlertTriangle className="text-warning size-4" /> {x.checkTitle}
           </h2>
           {checks.length ? (
@@ -301,10 +322,22 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
             {state.youtube.keyPresent ? <ToneBadge tone="ok">{x.present}</ToneBadge> : <ToneBadge tone="missing">{x.absent}</ToneBadge>}
           </Row>
           <Row label={x.ytChannel}>
-            {state.youtube.channelId ? (
-              <Mono>{state.youtube.channelId}</Mono>
-            ) : state.youtube.channelHandle ? (
-              <Mono>{state.youtube.channelHandle}</Mono>
+            {state.youtube.channelId || state.youtube.channelHandle ? (
+              <span className="flex flex-wrap items-center justify-end gap-1.5">
+                {state.youtube.channelTitle ? (
+                  <span className="text-xs font-bold">{state.youtube.channelTitle}</span>
+                ) : null}
+                <Mono>{state.youtube.channelHandle || state.youtube.channelId}</Mono>
+                {state.youtube.channelSource ? (
+                  <ToneBadge tone={state.youtube.channelSource === "env-id" ? "partial" : "ok"}>
+                    {state.youtube.channelSource === "env-id"
+                      ? x.ytChannelEnv
+                      : state.youtube.channelSource === "cache"
+                        ? x.ytChannelCached
+                        : x.ytChannelAuto}
+                  </ToneBadge>
+                ) : null}
+              </span>
             ) : (
               <span className="text-muted-foreground font-normal">{x.ytChannelNone}</span>
             )}
@@ -347,6 +380,11 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
               <ToneBadge tone="missing">{x.absent}</ToneBadge>
             )}
           </Row>
+          {state.google.ownersImpossible.length ? (
+            <p className="text-warning pt-1 text-[11px] font-semibold leading-relaxed">
+              {x.ownerImpossible(state.google.ownersImpossible.join(" , "))}
+            </p>
+          ) : null}
           <Row label={x.signedIn}>
             {state.google.sessionEmail ? <Mono>{state.google.sessionEmail}</Mono> : <span className="text-muted-foreground font-normal">{x.notSignedIn}</span>}
           </Row>
@@ -372,6 +410,7 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
               </Button>
             </a>
           </div>
+          <p className="text-muted-foreground pt-2 text-[11px] leading-relaxed">{x.signInHint}</p>
         </div>
       </IntegrationCard>
 

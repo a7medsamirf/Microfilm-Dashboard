@@ -6,7 +6,10 @@
  * learns whether they are present.
  */
 import { headers } from "next/headers";
+import { cacheStatus } from "./keyword-cache";
 import { getSession, googleConfig, maskEmail, maskedOwners, redirectUri, refreshTokenFor, studioMock } from "@/lib/google-auth";
+import { getOwnChannel } from "@/lib/youtube";
+import { pageIdentityOwners } from "@/lib/owner";
 
 const env = (name: string) => (process.env[name] || "").trim();
 
@@ -18,6 +21,10 @@ export interface SettingsState {
     mock: boolean;
     channelId: string | null;
     channelHandle: string | null;
+    /** The channel's display name, when we know it (detected or resolved). */
+    channelTitle: string | null;
+    /** "env-id" | "session" | "cache" | "env-handle" — how the channel was found. */
+    channelSource: string | null;
     competitorCount: number;
     ready: boolean;
   };
@@ -27,6 +34,8 @@ export interface SettingsState {
     clientIdHint: string | null;
     ownerPresent: boolean;
     ownersMasked: string[];
+    /** Allowed addresses that can never sign in (old Google page identities), masked. */
+    ownersImpossible: string[];
     sessionEmail: string | null;
     hasRefreshToken: boolean;
     redirectUri: string;
@@ -35,6 +44,8 @@ export interface SettingsState {
     ready: boolean;
   };
   sheet: { pubIdPresent: boolean };
+  /** Keyword cache: whether a shared store is wired, and for how long answers live. */
+  cache: { kv: boolean; provider: string | null; ttlHours: number; dailyLimit: number };
   /** Env var names still missing, in the order they should be added. */
   missingRequired: string[];
   missingOptional: string[];
@@ -47,8 +58,8 @@ export const ENV_VARS: { name: string; required: boolean; note: string }[] = [
   { name: "SESSION_SECRET", required: false, note: "random text that encrypts the session cookie" },
   { name: "GOOGLE_REDIRECT_URI", required: false, note: "only if the auto-detected callback is wrong" },
   { name: "YOUTUBE_API_KEY", required: false, note: "YouTube Data API v3 key" },
-  { name: "YOUTUBE_CHANNEL_ID", required: false, note: "UC... id of the channel" },
-  { name: "YOUTUBE_CHANNEL_HANDLE", required: false, note: "alternative to the id: @handle" },
+  { name: "YOUTUBE_CHANNEL_ID", required: false, note: "optional override: UC... id (auto-detected after sign-in)" },
+  { name: "YOUTUBE_CHANNEL_HANDLE", required: false, note: "optional fallback: @handle" },
 ];
 
 /** Only names, never values: this is what the copy button puts on the clipboard. */
@@ -73,8 +84,9 @@ export async function getSettingsState(): Promise<SettingsState> {
   const session = await getSession().catch(() => null);
 
   const key = env("YOUTUBE_API_KEY");
-  const channelId = env("YOUTUBE_CHANNEL_ID");
-  const handle = env("YOUTUBE_CHANNEL_HANDLE");
+  const own = await getOwnChannel().catch(() => null);
+  const channelId = own?.id ?? null;
+  const handle = own?.handle || env("YOUTUBE_CHANNEL_HANDLE") || null;
   const competitors = env("YOUTUBE_COMPETITOR_IDS").split(",").map((s) => s.trim()).filter(Boolean);
   const mock = studioMock();
 
@@ -97,6 +109,8 @@ export async function getSettingsState(): Promise<SettingsState> {
       mock,
       channelId: channelId || null,
       channelHandle: handle || null,
+      channelTitle: own?.title || null,
+      channelSource: own?.source ?? null,
       competitorCount: competitors.length,
       ready: mock || !!key,
     },
@@ -106,6 +120,7 @@ export async function getSettingsState(): Promise<SettingsState> {
       clientIdHint: clientIdHint(env("GOOGLE_CLIENT_ID")),
       ownerPresent: cfg.hasOwner,
       ownersMasked: maskedOwners(),
+      ownersImpossible: pageIdentityOwners().map(maskEmail),
       sessionEmail: session?.email ?? null,
       hasRefreshToken: !!(session && refreshTokenFor(session)),
       redirectUri: origin ? redirectUri(origin) : "",
@@ -114,6 +129,7 @@ export async function getSettingsState(): Promise<SettingsState> {
       ready: cfg.ready,
     },
     sheet: { pubIdPresent: !!env("SHEET_PUB_ID") },
+    cache: cacheStatus(),
     missingRequired,
     missingOptional,
   };
