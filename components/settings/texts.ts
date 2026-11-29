@@ -60,6 +60,8 @@ const ar = {
   analyticsBody: "أرقام القناة الخاصة: مشاهدات، ساعات، مشتركين، جمهور، فيديوهات.",
   reportingTitle: "YouTube Reporting API",
   reportingBody: "تقارير CSV يومية مجمّعة (مش ضرورية للوحة، بس بتتأكد إن الـ API شغالة).",
+  reachTitle: "تقرير الظهور (Reach: Impressions و CTR)",
+  reachBody: "تقرير channel_reach_basic_a1 اللي بيجيب مرات ظهور الصورة المصغّرة ونسبة الضغط. الاختبار بيقول هل فيه مهمة متعملة ولا لأ.",
   test: "اختبار",
   testing: "بيختبر...",
 
@@ -144,6 +146,8 @@ const en: typeof ar = {
   analyticsBody: "The channel's own numbers: views, hours, subscribers, audience, videos.",
   reportingTitle: "YouTube Reporting API",
   reportingBody: "Daily bulk CSV reports (not needed by the dashboard, but it proves the API is on).",
+  reachTitle: "Reach report (impressions and CTR)",
+  reachBody: "The channel_reach_basic_a1 report that carries thumbnail impressions and CTR. The test tells you whether a job exists yet.",
   test: "Test",
   testing: "Testing...",
 

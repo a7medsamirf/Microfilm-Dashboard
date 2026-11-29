@@ -13,6 +13,7 @@ import { usePrefs } from "@/components/prefs";
 import { fmtCompact, fmtNumber, fmtShortDate } from "@/lib/format";
 import type { StudioState, StudioData } from "@/lib/studio";
 import { AGE_LABELS, studioTexts, TRAFFIC_LABELS } from "@/components/studio/texts";
+import { ChannelSearchCard, ReachCard, VideoInsightPanel } from "@/components/studio/insight";
 
 const GOAL = 4000;
 const COLORS = ["#6366f1", "#8b5cf6", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#94a3b8"];
@@ -419,6 +420,8 @@ function Dashboard({ data, reportingFlag }: { data: StudioData; reportingFlag: s
         </CardContent>
       </Card>
 
+      <ChannelSearchCard search={data.channelSearch} related={data.channelRelated} />
+
       {/* Top videos */}
       <section className="space-y-3">
         <SectionHeading icon={Video} title={x.videos} subtitle={x.retNote} />
@@ -464,6 +467,10 @@ function Dashboard({ data, reportingFlag }: { data: StudioData; reportingFlag: s
           </CardContent>
         </Card>
       </section>
+
+      <VideoInsightPanel initial={data.insight} videos={data.videos} mock={data.mock} />
+
+      <ReachCard reach={data.reach} flag={reportingFlag} />
 
       <ReportingCard data={data} flag={reportingFlag} />
     </div>

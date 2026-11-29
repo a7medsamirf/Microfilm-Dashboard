@@ -71,7 +71,7 @@ async function testYouTube(): Promise<TestResult> {
   };
 }
 
-async function testGoogleApi(target: "analytics" | "reporting"): Promise<TestResult> {
+async function testGoogleApi(target: "analytics" | "reporting" | "reach"): Promise<TestResult> {
   if (studioMock()) return { ok: true, code: "mock" };
   const session = await getSession().catch(() => null);
   const rt = session && refreshTokenFor(session);
@@ -101,7 +101,11 @@ async function testGoogleApi(target: "analytics" | "reporting"): Promise<TestRes
     headers: { authorization: "Bearer " + token },
   });
   if (r.status !== 200) return googleFailure(r.status, r.body);
-  const jobs = (r.body as { jobs?: unknown[] })?.jobs ?? [];
+  const jobs = (r.body as { jobs?: { reportTypeId?: string }[] })?.jobs ?? [];
+  if (target === "reach") {
+    const reach = jobs.filter((j) => j.reportTypeId === "channel_reach_basic_a1");
+    return { ok: true, code: "ok", status: r.status, detail: String(reach.length) };
+  }
   return { ok: true, code: "ok", status: r.status, detail: String(jobs.length) };
 }
 
@@ -110,7 +114,8 @@ export async function POST(req: Request) {
   const target = body.target;
   try {
     if (target === "youtube") return NextResponse.json(await testYouTube());
-    if (target === "analytics" || target === "reporting") return NextResponse.json(await testGoogleApi(target));
+    if (target === "analytics" || target === "reporting" || target === "reach")
+      return NextResponse.json(await testGoogleApi(target));
     return NextResponse.json({ ok: false, code: "unknown_target" }, { status: 400 });
   } catch (e) {
     return NextResponse.json({ ok: false, code: "network", detail: e instanceof Error ? e.message : String(e) });

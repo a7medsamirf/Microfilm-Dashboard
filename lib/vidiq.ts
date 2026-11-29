@@ -118,24 +118,73 @@ export function analyzeKeyword(
 
 /* ------------------------------------------------------------ outliers */
 
+/** YouTube counts anything up to 3 minutes as a Short. */
+export const SHORTS_MAX_SEC = 180;
+
+export type VideoKind = "short" | "long";
+
+/** The fields the outlier finder needs. A full YtVideo satisfies it, and pages can pass a lean copy. */
+export type OutlierVideo = Pick<YtVideo, "id" | "title" | "channelTitle" | "publishedAt" | "views" | "durationSec">;
+
+export function videoKind(video: OutlierVideo): VideoKind {
+  return video.durationSec > 0 && video.durationSec <= SHORTS_MAX_SEC ? "short" : "long";
+}
+
+export interface OutlierFilters {
+  /** Only videos published in the last N days. 0 / undefined = no limit. */
+  sinceDays?: number;
+  /** Minimum length in seconds. */
+  minSec?: number;
+  /** Maximum length in seconds. 0 / undefined = no limit. */
+  maxSec?: number;
+  kind?: "all" | VideoKind;
+}
+
+/** Length, age and Shorts/long filters. Unknown length (0) never counts as a Short. */
+export function filterVideos(videos: OutlierVideo[], filters: OutlierFilters = {}, now = Date.now()): OutlierVideo[] {
+  const { sinceDays = 0, minSec = 0, maxSec = 0, kind = "all" } = filters;
+  return videos.filter((video) => {
+    if (sinceDays > 0 && ageDays(video.publishedAt, now) > sinceDays) return false;
+    if (minSec > 0 && video.durationSec > 0 && video.durationSec < minSec) return false;
+    if (maxSec > 0 && video.durationSec > maxSec) return false;
+    if (kind !== "all" && videoKind(video) !== kind) return false;
+    return true;
+  });
+}
+
 export interface OutlierRow {
-  video: YtVideo;
+  video: OutlierVideo;
   multiple: number; // views vs channel median
   viewsPerDay: number;
+  /** Views divided by the video's age in hours — the "is it still moving" number. */
+  viewsPerHour: number;
+  ageDays: number;
+  kind: VideoKind;
   isShort: boolean;
 }
 
-export function findOutliers(videos: YtVideo[]): { rows: OutlierRow[]; medianViews: number } {
-  const medianViews = Math.round(median(videos.map((v) => v.views))) || 1;
-  const rows = videos
-    .map((video) => ({
-      video,
-      multiple: Math.round((video.views / medianViews) * 10) / 10,
-      viewsPerDay: Math.round(viewsPerDay(video)),
-      isShort: video.durationSec > 0 && video.durationSec <= 90,
-    }))
+export function findOutliers(
+  videos: OutlierVideo[],
+  filters: OutlierFilters = {},
+  now = Date.now(),
+): { rows: OutlierRow[]; medianViews: number; considered: number } {
+  const list = filterVideos(videos, filters, now);
+  const medianViews = Math.round(median(list.map((v) => v.views))) || 1;
+  const rows = list
+    .map((video) => {
+      const age = ageDays(video.publishedAt, now);
+      return {
+        video,
+        multiple: Math.round((video.views / medianViews) * 10) / 10,
+        viewsPerDay: Math.round(video.views / age),
+        viewsPerHour: Math.round(video.views / (age * 24)),
+        ageDays: Math.round(age * 10) / 10,
+        kind: videoKind(video),
+        isShort: videoKind(video) === "short",
+      };
+    })
     .sort((a, b) => b.multiple - a.multiple);
-  return { rows, medianViews };
+  return { rows, medianViews, considered: list.length };
 }
 
 /* --------------------------------------------------------- SEO scoring */

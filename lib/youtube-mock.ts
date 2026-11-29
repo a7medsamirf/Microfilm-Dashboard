@@ -335,3 +335,77 @@ export function metadataSample(requestedId: string): { video: Record<string, unk
     },
   };
 }
+
+/* ------------------------------------------------- uploads playlists */
+
+/**
+ * The uploads playlist of a channel is always the channel id with UC -> UU.
+ * The real API only answers this through channels.list(contentDetails); the
+ * fixture just derives it so mock mode needs no extra endpoint.
+ */
+export function uploadsPlaylistId(channelId: string): string | null {
+  if (!channelId.startsWith("UC")) return null;
+  return `UU${channelId.slice(2)}`;
+}
+
+const RECAP_TITLES = [
+  "ملخص فيلم {t} | شرح النهاية كاملة",
+  "ملخص فيلم {t} في 10 دقايق",
+  "{t} | كل اللي فاتك في الفيلم",
+  "شرح نهاية {t} | النظرية اللي محدش شافها",
+  "ملخص فيلم {t} | الجزء الأول",
+  "أغرب 5 مشاهد في {t}",
+  "ملخص فيلم {t} بالعربي",
+  "{t} | هل الفيلم يستاهل؟",
+  "ملخص فيلم {t} في دقيقة",
+  "قصة فيلم {t} من البداية للنهاية",
+  "ملخص فيلم {t} | الرعب الحقيقي",
+  "{t} | أسرار الكواليس",
+];
+
+const MOVIES = ["The Batman", "Dune 2", "Oppenheimer", "Barbie", "John Wick 4", "Interstellar", "Joker", "Sicario", "Prisoners", "Arrival", "Whiplash", "Nightcrawler"];
+
+/** Deterministic sample uploads for any competitor channel (never for the owner). */
+function generatedUploads(channel: YtChannel): YtVideo[] {
+  const seed = [...channel.id].reduce((s, c) => s + c.charCodeAt(0), 0);
+  let state = seed || 7;
+  const rnd = () => {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    return state / 4294967296;
+  };
+  const base = Math.max(1200, Math.round(channel.subscribers * 0.08));
+  return RECAP_TITLES.map((pattern, i) => {
+    const ageDays = 2 + i * 5 + Math.round(rnd() * 3);
+    const spike = i === 4 || i === 9 ? 5.5 : 1; // two deliberate outliers
+    const views = Math.round(base * (0.25 + rnd() * 1.4) * spike * Math.pow(0.94, i));
+    const short = i === 8;
+    return v(
+      `${channel.id.slice(0, 6)}${String(i + 1).padStart(2, "0")}`,
+      pattern.replace("{t}", MOVIES[(seed + i) % MOVIES.length]),
+      channel,
+      ageDays,
+      views,
+      short ? { durationSec: 58 } : { durationSec: 420 + Math.round(rnd() * 900) },
+    );
+  });
+}
+
+const competitorUploadCache = new Map<string, YtVideo[]>();
+
+/** Uploads of one channel, newest first (own channel uses the curated fixture). */
+export function channelUploads(channelId: string): YtVideo[] {
+  if (channelId === CHANNEL_ID) return ownUploads;
+  const cached = competitorUploadCache.get(channelId);
+  if (cached) return cached;
+  const channel = channels.find((c) => c.id === channelId);
+  if (!channel) return [];
+  const list = generatedUploads(channel).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  competitorUploadCache.set(channelId, list);
+  return list;
+}
+
+/** Resolve a fixture uploads playlist back to its channel and return the uploads. */
+export function playlistVideos(playlistId: string): YtVideo[] {
+  if (!playlistId.startsWith("UU")) return [];
+  return channelUploads(`UC${playlistId.slice(2)}`);
+}

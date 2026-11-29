@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test:owner": "node --experimental-strip-types test/owner.test.mjs",
-    "test:e2e": "node test/e2e.mjs"
+    "test:e2e": "node test/e2e.mjs",
+    "test:features": "node test/features.mjs"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.5.0",

@@ -204,6 +204,54 @@ export async function getOwnUploads(max = 40, revalidate = 21600): Promise<YtVid
   return getVideos(ids, revalidate);
 }
 
+/**
+ * The uploads playlist of a channel. One cheap channels.list call (1 unit) and it
+ * gives every upload without search.list, which is capped at ~100 calls a day.
+ */
+export async function getUploadsPlaylistId(channelId: string, revalidate = 21600): Promise<string | null> {
+  if (!channelId) return null;
+  if (USE_MOCK) return mock.uploadsPlaylistId(channelId);
+  const data = await yt<{ items?: { contentDetails?: { relatedPlaylists?: { uploads?: string } } }[] }>(
+    "channels",
+    { part: "contentDetails", id: channelId },
+    revalidate,
+  );
+  return data?.items?.[0]?.contentDetails?.relatedPlaylists?.uploads ?? null;
+}
+
+/**
+ * Newest videos of an uploads playlist: 1 unit per 50 playlist items plus
+ * 1 unit per videos.list page (50 ids), so 100 videos cost 4 units in total.
+ */
+export async function getPlaylistVideos(playlistId: string, max = 50, revalidate = 21600): Promise<YtVideo[]> {
+  if (USE_MOCK) return mock.playlistVideos(playlistId).slice(0, max);
+  const ids: string[] = [];
+  let pageToken = "";
+  for (let page = 0; page < 10 && ids.length < max; page++) {
+    const take = Math.min(50, max - ids.length);
+    const data = await yt<{ items?: { contentDetails?: { videoId?: string } }[]; nextPageToken?: string }>(
+      "playlistItems",
+      { part: "contentDetails", playlistId, maxResults: String(take), ...(pageToken ? { pageToken } : {}) },
+      revalidate,
+    );
+    for (const item of data?.items ?? []) {
+      const id = item.contentDetails?.videoId;
+      if (id) ids.push(id);
+    }
+    pageToken = data?.nextPageToken ?? "";
+    if (!pageToken) break;
+  }
+  return getVideos(ids.slice(0, max), revalidate);
+}
+
+/** Every upload of a channel we can see, newest first — the outlier finder's input. */
+export async function getChannelUploads(channelId: string, max = 50, revalidate = 21600): Promise<YtVideo[]> {
+  if (USE_MOCK) return mock.channelUploads(channelId).slice(0, max);
+  const playlistId = await getUploadsPlaylistId(channelId, revalidate);
+  if (!playlistId) return [];
+  return getPlaylistVideos(playlistId, max, revalidate);
+}
+
 /** Live-ish stats for the owner channel. `fresh` skips the cache (polled route). */
 export async function getChannelStats(fresh = false): Promise<YtChannel | null> {
   if (USE_MOCK) return { ...mock.ownChannel };

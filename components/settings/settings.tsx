@@ -8,6 +8,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Eye,
   FileText,
   KeyRound,
   LogIn,
@@ -174,7 +175,7 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
   const [busy, setBusy] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, TestResult>>({});
 
-  async function runTest(target: "youtube" | "analytics" | "reporting") {
+  async function runTest(target: "youtube" | "analytics" | "reporting" | "reach") {
     setBusy(target);
     try {
       const res = await fetch("/api/settings/test", {
@@ -208,6 +209,7 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
   };
   const analytics = toneFor("analytics");
   const reporting = toneFor("reporting");
+  const reach = toneFor("reach");
 
   const checks = [
     !state.google.clientIdPresent || !state.google.clientSecretPresent ? x.checkClient : null,
@@ -389,6 +391,10 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
           onTest={() => runTest("reporting")}
           labels={testLabels}
         />
+      </IntegrationCard>
+
+      <IntegrationCard icon={Eye} title={x.reachTitle} body={x.reachBody} tone={reach.tone} toneLabel={reach.label}>
+        <TestBox result={results.reach} busy={busy === "reach"} onTest={() => runTest("reach")} labels={testLabels} />
       </IntegrationCard>
 
       <p className="text-muted-foreground flex items-center gap-1.5 text-[11px]">

@@ -2,7 +2,9 @@
  * YouTube Analytics API v2 (+ Reporting API status) for the channel owner.
  * Server-side only. Everything is read-only.
  */
+import { gunzipSync } from "node:zlib";
 import { getSession, googleConfig, refreshAccessToken, refreshTokenFor, studioMock } from "@/lib/google-auth";
+import { parseDuration } from "@/lib/youtube";
 
 export interface DayRow {
   date: string;
@@ -27,6 +29,77 @@ export interface VideoRow {
   avgPct: number;
   subs: number;
 }
+/** One of the 100 retention points the Analytics API returns per video. */
+export interface RetentionPoint {
+  /** 0.01 … 1.00 — the exclusive end of the slice of the video. */
+  ratio: number;
+  /** audienceWatchRatio: share of viewers still watching at this point (can exceed 1 on rewatches). */
+  audience: number;
+  /** relativeRetentionPerformance: 0-1 vs all YouTube videos of similar length (0.5 = median). Null when YouTube has no comparison. */
+  relative: number | null;
+}
+export interface RetentionDrop {
+  ratio: number;
+  /** Where the drop happens, in seconds (0 when the video length is unknown). */
+  atSec: number;
+  /** Percentage points lost between two neighbouring points. */
+  points: number;
+}
+export interface RetentionData {
+  videoId: string;
+  points: RetentionPoint[];
+  /** The three biggest fall-offs, largest first. */
+  drops: RetentionDrop[];
+  /** averageViewPercentage of the video in the same window. */
+  avgPct: number | null;
+  durationSec: number;
+}
+/** One row of insightTrafficSourceDetail (a search term, or a related video id). */
+export interface SourceDetailRow {
+  label: string;
+  /** For RELATED_VIDEO rows this is the video title once we resolved it. */
+  title?: string;
+  views: number;
+  hours: number;
+}
+export interface VideoInsight {
+  video: { id: string; title: string; durationSec: number; publishedAt: string | null; views: number | null } | null;
+  retention: RetentionData | null;
+  /** YouTube search terms that brought views to this video. */
+  search: SourceDetailRow[];
+  /** Videos YouTube recommended next to this one. */
+  related: SourceDetailRow[];
+  warnings: string[];
+}
+/** Impressions/CTR from the Reporting API reach report (channel_reach_basic_a1). */
+export interface ReachDay {
+  date: string;
+  impressions: number;
+  clicks: number;
+  ctr: number;
+}
+export interface ReachVideo {
+  id: string;
+  title: string;
+  impressions: number;
+  clicks: number;
+  ctr: number;
+}
+export interface ReachData {
+  state: "none" | "waiting" | "ok" | "error";
+  jobId?: string;
+  /** How many daily report files were read for this answer. */
+  reports: number;
+  latestEnd?: string;
+  window?: { from: string; to: string };
+  days: ReachDay[];
+  videos: ReachVideo[];
+  totals: { impressions: number; clicks: number; ctr: number };
+  /** True when the answer came from the in-process cache. */
+  cached: boolean;
+  error?: string;
+}
+
 export interface ReportingInfo {
   state: "ok" | "none" | "error";
   jobs: { id: string; reportTypeId: string; name?: string; createTime?: string }[];
@@ -46,6 +119,13 @@ export interface StudioData {
   age: { group: string; female: number; male: number; other: number }[];
   traffic: { type: string; views: number; hours: number }[];
   videos: VideoRow[];
+  /** Retention + traffic detail for the top video, rendered with the page. */
+  insight: VideoInsight | null;
+  /** Channel-wide YouTube search terms and related-video sources (last 28 days). */
+  channelSearch: SourceDetailRow[];
+  channelRelated: SourceDetailRow[];
+  /** Impressions and CTR from the reach report; null when the report could not be read. */
+  reach: ReachData | null;
   /** 4,000-hour card. hoursLong is null when the API could not split Shorts out. */
   grant: { hoursAll: number; hoursLong: number | null; hoursShorts: number | null; split: boolean };
   reporting: ReportingInfo | null;
@@ -193,6 +273,24 @@ async function loadLive(token: string): Promise<StudioData> {
       .reduce((s, r) => s + n(r.estimatedMinutesWatched) / 60, 0);
   }
 
+  // Retention + traffic detail for the most-viewed video, the channel-wide search terms,
+  // and the reach report. Each one degrades to null/empty with a warning.
+  const topVideoId = videosRaw?.[0] ? String(videosRaw[0].video) : "";
+  const [insight, channelDetails, reach] = await Promise.all([
+    topVideoId
+      ? getVideoInsight(token, topVideoId).catch((e: unknown) => {
+          warnings.push(`insight: ${e instanceof Error ? e.message : String(e)}`);
+          return null;
+        })
+      : Promise.resolve(null),
+    sourceDetails(token, win28).catch((e: unknown) => {
+      warnings.push(`trafficDetail: ${e instanceof Error ? e.message : String(e)}`);
+      return { search: [], related: [] };
+    }),
+    loadReach(token),
+  ]);
+  if (insight) warnings.push(...insight.warnings);
+
   const ch = chan?.items?.[0];
   return {
     mock: false,
@@ -221,6 +319,10 @@ async function loadLive(token: string): Promise<StudioData> {
       avgPct: n(r.averageViewPercentage),
       subs: n(r.subscribersGained),
     })),
+    insight,
+    channelSearch: channelDetails.search,
+    channelRelated: channelDetails.related,
+    reach,
     grant: {
       hoursAll,
       hoursShorts,
@@ -254,17 +356,336 @@ async function loadReporting(token: string): Promise<ReportingInfo> {
   }
 }
 
-export async function createReportingJob(token: string): Promise<void> {
+export async function createReportingJob(
+  token: string,
+  reportTypeId: string = REPORT_TYPE,
+  name = "microfilm-dashboard channel basic",
+): Promise<void> {
   const res = await fetch(`${REPORTING}/jobs`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ reportTypeId: REPORT_TYPE, name: "microfilm-dashboard channel basic" }),
+    body: JSON.stringify({ reportTypeId, name }),
     cache: "no-store",
   });
   if (!res.ok) {
     const j = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
     throw new Error(j.error?.message || `HTTP ${res.status}`);
   }
+}
+
+// ---------- retention, traffic detail and reach (per video) ----------
+
+export const VIDEO_ID_RE = /^[A-Za-z0-9_-]{4,20}$/;
+/** How far back the retention/traffic panels look. */
+export const INSIGHT_DAYS = 28;
+
+function windowOf(days: number) {
+  const end = addDays(new Date(), -1);
+  return { startDate: dayStr(addDays(end, -(days - 1))), endDate: dayStr(end) };
+}
+
+/** Duration + publish date + title of one video (1 quota unit, same OAuth token). */
+async function videoMeta(
+  token: string,
+  id: string,
+): Promise<{ title: string; durationSec: number; publishedAt: string | null } | null> {
+  const d = await gget<{
+    items?: { id: string; snippet?: { title?: string; publishedAt?: string }; contentDetails?: { duration?: string } }[];
+  }>(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&id=${encodeURIComponent(id)}`, token);
+  const item = d.items?.[0];
+  if (!item) return null;
+  return {
+    title: item.snippet?.title ?? id,
+    durationSec: parseDuration(item.contentDetails?.duration ?? ""),
+    publishedAt: item.snippet?.publishedAt ?? null,
+  };
+}
+
+/** Replace related-video ids with their titles when we can (one batched videos.list). */
+async function withTitles(token: string, rows: SourceDetailRow[]): Promise<SourceDetailRow[]> {
+  const ids = rows.map((r) => r.label).filter((id) => VIDEO_ID_RE.test(id));
+  if (!ids.length) return rows;
+  const titles = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    const d = await gget<{ items?: { id: string; snippet?: { title?: string } }[] }>(
+      `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${chunk.join(",")}`,
+      token,
+    ).catch(() => null);
+    d?.items?.forEach((it) => titles.set(it.id, it.snippet?.title ?? it.id));
+  }
+  return rows.map((r) => (titles.has(r.label) ? { ...r, title: titles.get(r.label) } : r));
+}
+
+function toRows(raw: Record<string, string | number>[]): SourceDetailRow[] {
+  return raw.map((r) => ({
+    label: String(r.insightTrafficSourceDetail ?? ""),
+    views: n(r.views),
+    hours: n(r.estimatedMinutesWatched) / 60,
+  }));
+}
+
+/** insightTrafficSourceDetail needs one traffic type per request; 25 rows is Google's cap. */
+async function sourceDetails(
+  token: string,
+  win: { startDate: string; endDate: string },
+  videoId?: string,
+): Promise<{ search: SourceDetailRow[]; related: SourceDetailRow[] }> {
+  const base = {
+    ...win,
+    dimensions: "insightTrafficSourceDetail",
+    metrics: "views,estimatedMinutesWatched",
+    sort: "-views",
+    maxResults: "25",
+  };
+  const filter = (type: string) =>
+    videoId ? `insightTrafficSourceType==${type};video==${videoId}` : `insightTrafficSourceType==${type}`;
+  const [search, related] = await Promise.all([
+    query(token, { ...base, filters: filter("YT_SEARCH") }).catch(() => []),
+    query(token, { ...base, filters: filter("RELATED_VIDEO") }).catch(() => []),
+  ]);
+  return {
+    search: toRows(search).filter((r) => r.label && r.label !== "(not set)"),
+    related: await withTitles(token, toRows(related).filter((r) => r.label)),
+  };
+}
+
+/** The three biggest fall-offs between neighbouring retention points. */
+function computeDrops(points: RetentionPoint[], durationSec: number): RetentionDrop[] {
+  const deltas: RetentionDrop[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const lost = (points[i - 1].audience - points[i].audience) * 100;
+    if (lost <= 0) continue;
+    deltas.push({ ratio: points[i].ratio, atSec: Math.round(points[i].ratio * durationSec), points: Math.round(lost * 10) / 10 });
+  }
+  return deltas.sort((a, b) => b.points - a.points).slice(0, 3);
+}
+
+/** The 100-point retention curve of one video, plus its three biggest drops. */
+async function retentionFor(
+  token: string,
+  videoId: string,
+  win: { startDate: string; endDate: string },
+  durationSec: number,
+  avgPct: number | null,
+): Promise<RetentionData | null> {
+  const rows = await query(token, {
+    ...win,
+    dimensions: "elapsedVideoTimeRatio",
+    metrics: "audienceWatchRatio,relativeRetentionPerformance",
+    filters: `video==${videoId}`,
+    sort: "elapsedVideoTimeRatio",
+    maxResults: "100",
+  });
+  if (!rows.length) return null;
+  const points: RetentionPoint[] = rows
+    .map((r) => ({
+      ratio: n(r.elapsedVideoTimeRatio),
+      audience: n(r.audienceWatchRatio),
+      relative: r.relativeRetentionPerformance === undefined ? null : n(r.relativeRetentionPerformance),
+    }))
+    .filter((p) => p.ratio > 0)
+    .sort((a, b) => a.ratio - b.ratio);
+  if (points.length < 2) return null;
+
+  return { videoId, points, drops: computeDrops(points, durationSec), avgPct, durationSec };
+}
+
+/** Everything the video picker shows: meta, retention, search terms, related videos. */
+export async function getVideoInsight(token: string, videoId: string, days = INSIGHT_DAYS): Promise<VideoInsight> {
+  const win = windowOf(days);
+  const warnings: string[] = [];
+  const meta = await videoMeta(token, videoId).catch((e: unknown) => {
+    warnings.push(`video: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  });
+  const avg = await query(token, { ...win, metrics: "averageViewPercentage", filters: `video==${videoId}` })
+    .then((rows) => (rows.length ? n(rows[0].averageViewPercentage) : null))
+    .catch(() => null);
+  const [retention, details] = await Promise.all([
+    retentionFor(token, videoId, win, meta?.durationSec ?? 0, avg).catch((e: unknown) => {
+      warnings.push(`retention: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }),
+    sourceDetails(token, win, videoId).catch((e: unknown) => {
+      warnings.push(`sources: ${e instanceof Error ? e.message : String(e)}`);
+      return { search: [], related: [] };
+    }),
+  ]);
+  return {
+    video: meta
+      ? { id: videoId, title: meta.title, durationSec: meta.durationSec, publishedAt: meta.publishedAt, views: null }
+      : { id: videoId, title: videoId, durationSec: 0, publishedAt: null, views: null },
+    retention,
+    search: details.search,
+    related: details.related,
+    warnings,
+  };
+}
+
+// ---------- Reporting API: impressions and CTR (reach report) ----------
+
+/** Thumbnail impressions + CTR, from its own daily report type (a separate job). */
+export const REACH_REPORT_TYPE = "channel_reach_basic_a1";
+/** Daily files read per answer. Kept small: there is no database, so nothing is stored between answers. */
+export const REACH_MAX_REPORTS = 14;
+const REACH_TTL_MS = 30 * 60_000;
+
+let reachCache: { at: number; data: ReachData } | null = null;
+
+/** Test hook: forget the in-process reach cache. */
+export function clearReachCache(): void {
+  reachCache = null;
+}
+
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(field);
+      field = "";
+    } else if (c === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else if (c !== "\r") field += c;
+  }
+  if (field.length || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.length > 1);
+}
+
+async function downloadReport(token: string, url: string): Promise<string | null> {
+  const res = await fetch(url, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" });
+  if (!res.ok) return null;
+  const buf = Buffer.from(await res.arrayBuffer());
+  const bytes = buf.length > 1 && buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf) : buf;
+  return bytes.toString("utf8");
+}
+
+async function fetchReach(token: string): Promise<ReachData> {
+  const empty: ReachData = {
+    state: "none",
+    reports: 0,
+    days: [],
+    videos: [],
+    totals: { impressions: 0, clicks: 0, ctr: 0 },
+    cached: false,
+  };
+  try {
+    const jobs = await gget<{ jobs?: { id: string; reportTypeId: string }[] }>(`${REPORTING}/jobs`, token);
+    const job = (jobs.jobs ?? []).find((j) => j.reportTypeId === REACH_REPORT_TYPE);
+    if (!job) return empty;
+
+    const reps = await gget<{ reports?: { id: string; downloadUrl: string; startTime?: string; endTime?: string }[] }>(
+      `${REPORTING}/jobs/${job.id}/reports?pageSize=60`,
+      token,
+    );
+    const list = (reps.reports ?? []).slice().sort((a, b) => String(a.endTime ?? "").localeCompare(String(b.endTime ?? "")));
+    if (!list.length) return { ...empty, state: "waiting", jobId: job.id };
+
+    const use = list.slice(-REACH_MAX_REPORTS);
+    const csvs = await Promise.all(use.map((r) => downloadReport(token, r.downloadUrl).catch(() => null)));
+
+    const byDay = new Map<string, { impressions: number; clicks: number }>();
+    const byVideo = new Map<string, { impressions: number; clicks: number }>();
+    for (const csv of csvs) {
+      if (!csv) continue;
+      const rows = parseCsv(csv);
+      if (rows.length < 2) continue;
+      const head = rows[0].map((h) => h.trim());
+      const iDate = head.indexOf("date");
+      const iVideo = head.indexOf("video_id");
+      const iImp = head.indexOf("video_thumbnail_impressions");
+      const iCtr = head.indexOf("video_thumbnail_impressions_ctr");
+      if (iDate < 0 || iImp < 0 || iCtr < 0) continue;
+      for (const row of rows.slice(1)) {
+        const impressions = Number(row[iImp]) || 0;
+        if (impressions <= 0) continue;
+        // The CSV carries CTR as a percentage (4.62 = 4.62%); clicks are derived from it.
+        const clicks = (impressions * (Number(row[iCtr]) || 0)) / 100;
+        const day = row[iDate];
+        const dv = byDay.get(day) ?? { impressions: 0, clicks: 0 };
+        byDay.set(day, { impressions: dv.impressions + impressions, clicks: dv.clicks + clicks });
+        const vid = iVideo >= 0 ? row[iVideo] : "";
+        if (vid) {
+          const vv = byVideo.get(vid) ?? { impressions: 0, clicks: 0 };
+          byVideo.set(vid, { impressions: vv.impressions + impressions, clicks: vv.clicks + clicks });
+        }
+      }
+    }
+
+    const days: ReachDay[] = [...byDay.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, v]) => ({
+        date,
+        impressions: Math.round(v.impressions),
+        clicks: Math.round(v.clicks),
+        ctr: v.impressions ? (v.clicks / v.impressions) * 100 : 0,
+      }));
+
+    const topVideos = [...byVideo.entries()]
+      .sort((a, b) => b[1].impressions - a[1].impressions)
+      .slice(0, 12);
+    const ids = topVideos.map(([id]) => id);
+    const titles = new Map<string, string>();
+    for (let i = 0; i < ids.length; i += 50) {
+      const d = await gget<{ items?: { id: string; snippet?: { title?: string } }[] }>(
+        `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${ids.slice(i, i + 50).join(",")}`,
+        token,
+      ).catch(() => null);
+      d?.items?.forEach((it) => titles.set(it.id, it.snippet?.title ?? it.id));
+    }
+
+    const impressions = days.reduce((s, d) => s + d.impressions, 0);
+    const clicks = days.reduce((s, d) => s + d.clicks, 0);
+    const ends = use.map((r) => String(r.endTime ?? "").slice(0, 10)).filter(Boolean).sort();
+    return {
+      state: days.length ? "ok" : "waiting",
+      jobId: job.id,
+      reports: use.length,
+      latestEnd: ends[ends.length - 1],
+      window: days.length ? { from: days[0].date, to: days[days.length - 1].date } : undefined,
+      days,
+      videos: topVideos.map(([id, v]) => ({
+        id,
+        title: titles.get(id) ?? id,
+        impressions: Math.round(v.impressions),
+        clicks: Math.round(v.clicks),
+        ctr: v.impressions ? (v.clicks / v.impressions) * 100 : 0,
+      })),
+      totals: { impressions, clicks: Math.round(clicks), ctr: impressions ? (clicks / impressions) * 100 : 0 },
+      cached: false,
+    };
+  } catch (e) {
+    return { ...empty, state: "error", error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Impressions + CTR. There is no database in this project, so the parsed answer lives in a
+ * per-instance memory cache for 30 minutes and nothing is written to disk. A cold start
+ * simply downloads the newest daily files again.
+ */
+export async function loadReach(token: string): Promise<ReachData> {
+  if (reachCache && Date.now() - reachCache.at < REACH_TTL_MS) return { ...reachCache.data, cached: true };
+  const data = await fetchReach(token);
+  reachCache = { at: Date.now(), data };
+  return data;
 }
 
 // ---------- mock ----------
@@ -357,9 +778,117 @@ export function mockStudio(): StudioData {
       avgPct: 52 - i * 2.4,
       subs: Math.round(40 * Math.pow(0.7, i)),
     })),
+    insight: mockVideoInsight("mock0"),
+    channelSearch: mockVideoInsight("mock0").search,
+    channelRelated: mockVideoInsight("mock0").related,
+    reach: mockReach(),
     grant: { hoursAll, hoursShorts, hoursLong: hoursAll - hoursShorts, split: true },
     reporting: { state: "none", jobs: [], reportsAvailable: 0 },
     warnings: [],
+  };
+}
+
+// ---------- mock: retention, search terms, reach ----------
+
+const MOCK_TITLES = [
+  "ازاي تعمل فيلم بموبايلك",
+  "أخطاء المونتاج اللي بتقتل الفيديو",
+  "أفضل 5 كاميرات للمبتدئين",
+  "كواليس تصوير فيلم قصير",
+  "مقارنة بين برامج المونتاج",
+  "إضاءة سينمائية بأقل تكلفة",
+  "ازاي تكتب سيناريو من الصفر",
+  "تجربة مايك لاسلكي رخيص",
+  "تحدي فيلم في 24 ساعة",
+  "رد على أسئلتكم",
+];
+
+const MOCK_SEARCH = [
+  "ازاي اعمل فيلم قصير",
+  "برامج مونتاج للمبتدئين",
+  "افضل كاميرا للمبتدئين",
+  "شرح اضاءة سينمائية",
+  "ازاي اكتب سيناريو",
+  "تصوير فيلم بالموبايل",
+  "اخراج فيلم قصير",
+  "مونتاج فيلم قصير",
+];
+
+export function mockVideoInsight(videoId = "mock0"): VideoInsight {
+  const idx = Number(/(\d+)$/.exec(videoId)?.[1] ?? 0) || 0;
+  const title = MOCK_TITLES[idx % MOCK_TITLES.length];
+  const durationSec = 600 + (idx % 5) * 90;
+  const r = rng(11 + idx);
+  const points: RetentionPoint[] = [];
+  for (let i = 1; i <= 100; i++) {
+    const ratio = i / 100;
+    const decay = 0.96 - 0.52 * Math.pow(ratio, 0.55);
+    const cliff = (ratio > 0.19 ? 0.05 : 0) + (ratio > 0.63 ? 0.045 : 0);
+    const audience = Math.max(0.06, decay - cliff + (r() - 0.5) * 0.012);
+    const relative = Math.max(0, Math.min(1, 0.5 + 0.32 * Math.sin(ratio * 6 + idx) - 0.2 * ratio + (r() - 0.5) * 0.04));
+    points.push({
+      ratio: Math.round(ratio * 100) / 100,
+      audience: Math.round(audience * 1000) / 1000,
+      relative: Math.round(relative * 1000) / 1000,
+    });
+  }
+  const search = MOCK_SEARCH.slice(0, 6).map((label, i) => ({
+    label,
+    views: Math.round(4200 * Math.pow(0.72, i)),
+    hours: Math.round(180 * Math.pow(0.7, i)),
+  }));
+  const related = MOCK_TITLES.slice(0, 5).map((t, i) => ({
+    label: `mockRel${i}`,
+    title: t,
+    views: Math.round(2600 * Math.pow(0.7, i)),
+    hours: Math.round(95 * Math.pow(0.7, i)),
+  }));
+  return {
+    video: { id: videoId, title, durationSec, publishedAt: addDays(new Date(), -(3 + idx * 4)).toISOString(), views: null },
+    retention: { videoId, points, drops: computeDrops(points, durationSec), avgPct: 41 - idx, durationSec },
+    search,
+    related,
+    warnings: [],
+  };
+}
+
+export function mockReach(): ReachData {
+  const r = rng(23);
+  const end = addDays(new Date(), -2);
+  const days: ReachDay[] = [];
+  for (let i = 6; i >= 0; i--) {
+    const impressions = Math.round(900 + r() * 500);
+    const ctr = 4.2 + r() * 2.4;
+    days.push({
+      date: dayStr(addDays(end, -i)),
+      impressions,
+      clicks: Math.round((impressions * ctr) / 100),
+      ctr: Math.round(ctr * 100) / 100,
+    });
+  }
+  const videos: ReachVideo[] = MOCK_TITLES.slice(0, 5).map((title, i) => {
+    const impressions = Math.round(3200 * Math.pow(0.66, i));
+    const ctr = 6.4 - i * 0.5;
+    return {
+      id: `mock${i}`,
+      title,
+      impressions,
+      clicks: Math.round((impressions * ctr) / 100),
+      ctr: Math.round(ctr * 100) / 100,
+    };
+  });
+  const impressions = days.reduce((s, d) => s + d.impressions, 0);
+  const clicks = days.reduce((s, d) => s + d.clicks, 0);
+  return {
+    state: "ok",
+    jobId: "mock-reach-job",
+    reports: days.length,
+    latestEnd: days[days.length - 1].date,
+    window: { from: days[0].date, to: days[days.length - 1].date },
+    days,
+    videos,
+    totals: { impressions, clicks, ctr: impressions ? (clicks / impressions) * 100 : 0 },
+    cached: false,
   };
 }
 
