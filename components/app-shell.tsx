@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NavProgress } from "@/components/nav-progress";
 import { cn } from "@/lib/utils";
 import { usePrefs } from "@/components/prefs";
 
@@ -120,6 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh">
+      <NavProgress />
       {/* Desktop sidebar (inline-start: right in RTL) */}
       <aside className="bg-card/60 fixed inset-y-0 start-0 z-40 hidden w-64 border-e border-border/70 backdrop-blur md:block">
         <div className="flex h-full flex-col">

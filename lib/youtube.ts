@@ -26,6 +26,8 @@ export interface YtVideo {
   thumbnail: string;
   description?: string;
   tags?: string[];
+  /** YouTube's own topic categories for the video (from topicDetails). */
+  topics?: string[];
 }
 
 export interface YtChannel {
@@ -174,6 +176,11 @@ function mapVideo(item: any): YtVideo {
       sn.thumbnails?.medium?.url ?? sn.thumbnails?.default?.url ?? "",
     description: sn.description,
     tags: Array.isArray(sn.tags) ? sn.tags : undefined,
+    topics: Array.isArray(item.topicDetails?.topicCategories)
+      ? item.topicDetails.topicCategories
+          .map((url: string) => decodeURIComponent(String(url).split("/").pop() ?? "").replace(/_/g, " "))
+          .filter(Boolean)
+      : undefined,
   };
 }
 
@@ -221,7 +228,7 @@ export async function getVideos(ids: string[], revalidate = 3600): Promise<YtVid
   if (ids.length === 0) return [];
   const data = await yt<{ items?: unknown[] }>(
     "videos",
-    { part: "snippet,statistics,contentDetails", id: ids.slice(0, 50).join(","), maxResults: "50" },
+    { part: "snippet,statistics,contentDetails,topicDetails", id: ids.slice(0, 50).join(","), maxResults: "50" },
     revalidate,
   );
   return (data?.items ?? []).map(mapVideo);

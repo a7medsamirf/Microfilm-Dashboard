@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, RefreshCw, Search, Video } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, RefreshCw, Search, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -9,9 +9,9 @@ import { Progress } from "@/components/ui/progress";
 import { SectionHeading } from "@/components/section-heading";
 import { usePrefs } from "@/components/prefs";
 import { SetupCard } from "@/components/vidiq/setup-card";
-import { HonestNote, ScorePill, Thumb } from "@/components/vidiq/score";
+import { HonestNote, ScorePill, Thumb, VideoThumb } from "@/components/vidiq/score";
 import { fmtCompact, fmtNumber } from "@/lib/format";
-import type { KeywordAnalysis, OwnKeywordMatch } from "@/lib/vidiq";
+import type { KeywordAnalysis, KeywordVideo, OwnKeywordMatch, TagStat } from "@/lib/vidiq";
 
 export function KeywordsTool({
   configured,
@@ -173,39 +173,267 @@ export function KeywordsTool({
           <p className="text-muted-foreground text-[11px] font-semibold">
             {analysis.results} {t("kw.results")}
           </p>
-          <Card>
-            <CardContent className="divide-y divide-border/60 p-0">
-              {analysis.videos.slice(0, 12).map((video) => (
-                <div key={video.id} className="flex items-center gap-3 px-4 py-3">
-                  <Thumb title={video.title} />
-                  <div className="min-w-0 flex-1">
-                    <a
-                      href={`https://www.youtube.com/watch?v=${video.id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="hover:text-brand block truncate text-xs font-bold sm:text-sm"
-                    >
-                      {video.title}
-                    </a>
-                    <p className="text-muted-foreground truncate text-[11px]">{video.channelTitle}</p>
-                  </div>
-                  <div className="shrink-0 text-end">
-                    <p className="text-xs font-extrabold">{fmtCompact(video.views, lang)}</p>
-                    <p className="text-muted-foreground text-[10px]">
-                      {fmtNumber(video.viewsPerDay, lang)} {t("kw.table.vpd")}
-                    </p>
-                  </div>
-                  <div className="hidden w-20 shrink-0 text-end sm:block">
-                    <p className="text-xs font-bold">{video.subs === null ? "—" : fmtCompact(video.subs, lang)}</p>
-                    <p className="text-muted-foreground text-[10px]">{t("kw.table.subs")}</p>
-                  </div>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+
+          {analysis.tags.length ? (
+            <TagPanel
+              icon="tags"
+              title={t("kw.tagsTitle")}
+              hint={t("kw.tagsHint", { n: analysis.results })}
+              stats={analysis.tags}
+              copyLabel={t("kw.copyAll")}
+            />
+          ) : null}
+
+          {analysis.hashtags.length ? (
+            <TagPanel
+              icon="hash"
+              title={t("kw.hashtagsTitle")}
+              hint={t("kw.hashtagsHint")}
+              stats={analysis.hashtags}
+              copyLabel={t("kw.copyAll")}
+            />
+          ) : null}
+
+          <div className="space-y-3">
+            {analysis.videos.slice(0, 20).map((video) => (
+              <ResultCard key={video.id} video={video} />
+            ))}
+          </div>
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Copy-to-clipboard with a short "copied" confirmation. The clipboard API can
+ * be blocked or slow, so the fallback runs and the confirmation always shows.
+ */
+function useCopy() {
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = async (value: string, key: string) => {
+    if (!value.trim()) return;
+    let done = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await Promise.race([
+          navigator.clipboard.writeText(value),
+          new Promise((_, reject) => window.setTimeout(() => reject(new Error("clipboard timeout")), 800)),
+        ]);
+        done = true;
+      }
+    } catch {
+      done = false;
+    }
+    if (!done) {
+      const area = document.createElement("textarea");
+      area.value = value;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand("copy");
+      } catch {}
+      document.body.removeChild(area);
+    }
+    setCopied(key);
+    window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1800);
+  };
+  return { copied, copy };
+}
+
+/** Top tags or hashtags across the results, each with its share of the result set. */
+function TagPanel({
+  icon,
+  title,
+  hint,
+  stats,
+  copyLabel,
+}: {
+  icon: "tags" | "hash";
+  title: string;
+  hint: string;
+  stats: TagStat[];
+  copyLabel: string;
+}) {
+  const { lang, t } = usePrefs();
+  const { copied, copy } = useCopy();
+  const all = stats.map((s) => s.tag).join(", ");
+
+  return (
+    <Card>
+      <CardContent className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-extrabold">
+            <span className="bg-brand/12 text-brand grid size-7 place-items-center rounded-lg text-xs font-extrabold">
+              {icon === "tags" ? "#" : "@"}
+            </span>
+            {title}
+          </p>
+          <Button size="sm" variant="outline" data-testid="copy-all" onClick={() => void copy(all, "all")}>
+            {copied === "all" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            {copied === "all" ? t("kw.copied") : copyLabel}
+          </Button>
+        </div>
+        <p className="text-muted-foreground text-[11px] leading-relaxed">{hint}</p>
+        <div className="flex flex-wrap gap-1.5">
+          {stats.map((stat) => (
+            <button
+              key={stat.tag}
+              type="button"
+              data-testid="tag-chip"
+              onClick={() => void copy(stat.tag, stat.tag)}
+              title={t("kw.copyOne")}
+              className="bg-muted hover:border-brand/40 hover:bg-brand/10 group flex items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-[11px] transition-colors"
+            >
+              <span className="font-semibold" dir="auto">
+                {stat.tag}
+              </span>
+              <span className="text-muted-foreground tabular-nums" dir="ltr">
+                {Math.round(stat.share * 100)}%
+              </span>
+              <span className="text-muted-foreground/70 tabular-nums" dir="ltr">
+                ({fmtNumber(stat.count, lang)})
+              </span>
+              {copied === stat.tag ? <Check className="text-success size-3" /> : null}
+            </button>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** One ranking video: thumbnail, numbers, tags, hashtags, topics and copy buttons. */
+function ResultCard({ video }: { video: KeywordVideo }) {
+  const { lang, t } = usePrefs();
+  const { copied, copy } = useCopy();
+  const [open, setOpen] = useState(false);
+  const tags = video.tags ?? [];
+  const shownTags = open ? tags : tags.slice(0, 6);
+
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-3 p-3 sm:flex-row sm:p-4">
+        <a
+          href={`https://www.youtube.com/watch?v=${video.id}`}
+          target="_blank"
+          rel="noreferrer"
+          className="w-full shrink-0 sm:w-40"
+        >
+          <VideoThumb id={video.id} title={video.title} thumbnail={video.thumbnail} />
+        </a>
+
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <a
+                href={`https://www.youtube.com/watch?v=${video.id}`}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-brand block text-xs font-extrabold sm:text-sm"
+                dir="auto"
+              >
+                {video.title}
+              </a>
+              <p className="text-muted-foreground mt-0.5 truncate text-[11px]" dir="auto">
+                {video.channelTitle} · {video.subs === null ? "—" : fmtCompact(video.subs, lang)} {t("kw.table.subs")}
+              </p>
+            </div>
+            <div className="flex shrink-0 gap-4 text-end">
+              <div>
+                <p className="text-xs font-extrabold tabular-nums">{fmtCompact(video.views, lang)}</p>
+                <p className="text-muted-foreground text-[10px]">{t("kw.table.views")}</p>
+              </div>
+              <div>
+                <p className="text-xs font-bold tabular-nums">{fmtNumber(video.viewsPerDay, lang)}</p>
+                <p className="text-muted-foreground text-[10px]">{t("kw.table.vpd")}</p>
+              </div>
+            </div>
+          </div>
+
+          {tags.length ? (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-muted-foreground text-[10px] font-bold">{t("kw.tags")}</span>
+                {shownTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="bg-muted rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
+                    dir="auto"
+                  >
+                    {tag}
+                  </span>
+                ))}
+                {tags.length > 6 ? (
+                  <button
+                    type="button"
+                    onClick={() => setOpen((v) => !v)}
+                    className="text-brand inline-flex items-center gap-0.5 text-[10px] font-bold"
+                  >
+                    {open ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                    {open ? t("kw.less") : t("kw.more", { n: tags.length - 6 })}
+                  </button>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="sm" variant="ghost" className="h-7 px-2 text-[10px]" onClick={() => void copy(tags.join(", "), "tags")}>
+                  {copied === "tags" ? <Check className="size-3" /> : <Copy className="size-3" />}
+                  {copied === "tags" ? t("kw.copied") : t("kw.copyTags")}
+                </Button>
+                {video.hashtags.length ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-[10px]"
+                    onClick={() => void copy(video.hashtags.join(" "), "hash")}
+                  >
+                    {copied === "hash" ? <Check className="size-3" /> : <Copy className="size-3" />}
+                    {copied === "hash" ? t("kw.copied") : t("kw.copyHashtags")}
+                  </Button>
+                ) : null}
+                {video.description ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-[10px]"
+                    onClick={() => void copy(video.description ?? "", "desc")}
+                  >
+                    {copied === "desc" ? <Check className="size-3" /> : <Copy className="size-3" />}
+                    {copied === "desc" ? t("kw.copied") : t("kw.copyDesc")}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-[10px]">{t("kw.noTags")}</p>
+          )}
+
+          {video.hashtags.length ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-muted-foreground text-[10px] font-bold">{t("kw.hashtags")}</span>
+              {video.hashtags.map((tag) => (
+                <span key={tag} className="text-brand bg-brand/10 rounded-md px-1.5 py-0.5 text-[10px] font-semibold" dir="auto">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          ) : null}
+
+          {video.topics.length ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-muted-foreground text-[10px] font-bold">{t("kw.topics")}</span>
+              {video.topics.map((topic) => (
+                <span key={topic} className="border-border rounded-md border px-1.5 py-0.5 text-[10px] font-semibold">
+                  {topic}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

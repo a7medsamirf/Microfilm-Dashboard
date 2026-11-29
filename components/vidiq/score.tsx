@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { usePrefs } from "@/components/prefs";
 
@@ -23,6 +24,47 @@ export function HonestNote({ textKey }: { textKey: Parameters<ReturnType<typeof 
     <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] leading-relaxed">
       {t(textKey)}
     </p>
+  );
+}
+
+/**
+ * Real YouTube thumbnail with the letter avatar as the fallback, so a blocked
+ * image or an offline preview never leaves an empty box.
+ */
+export function VideoThumb({
+  id,
+  title,
+  thumbnail,
+  className,
+}: {
+  id: string;
+  title: string;
+  /** URL from the API; when missing we build YouTube's own thumbnail URL. */
+  thumbnail?: string;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  const src = thumbnail || `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+  return (
+    <span
+      className={cn(
+        "bg-muted text-muted-foreground relative grid aspect-video w-full shrink-0 place-items-center overflow-hidden rounded-lg text-sm font-extrabold",
+        className,
+      )}
+    >
+      {failed || !src ? (
+        title.trim().charAt(0) || "؟"
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt={title}
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="size-full object-cover"
+        />
+      )}
+    </span>
   );
 }
 

@@ -39,6 +39,25 @@ function logScore(value: number, full: number): number {
 
 export type TrendDirection = "rising" | "steady" | "falling";
 
+/** One tag (or hashtag) and how many of the analysed videos use it. */
+export interface TagStat {
+  tag: string;
+  /** How many videos in the result set carry this tag. */
+  count: number;
+  /** count / videos analysed, 0-1. */
+  share: number;
+}
+
+/** A ranking video with the fields the keyword screen shows. */
+export type KeywordVideo = YtVideo & {
+  viewsPerDay: number;
+  subs: number | null;
+  /** #hashtags found in the title and description (YouTube only shows the first three). */
+  hashtags: string[];
+  /** YouTube's own topic categories, e.g. "Film". */
+  topics: string[];
+};
+
 export interface KeywordAnalysis {
   query: string;
   results: number;
@@ -54,7 +73,11 @@ export interface KeywordAnalysis {
   competition: number; // 0-100
   score: number; // 0-100 opportunity score
   trend: TrendDirection;
-  videos: Array<YtVideo & { viewsPerDay: number; subs: number | null }>;
+  videos: KeywordVideo[];
+  /** Tags used by more than one ranking video, most common first. */
+  tags: TagStat[];
+  /** Hashtags found across the ranking videos, most common first. */
+  hashtags: TagStat[];
 }
 
 export function analyzeKeyword(
@@ -64,10 +87,12 @@ export function analyzeKeyword(
 ): KeywordAnalysis {
   const subsById = new Map(channels.map((c) => [c.id, c.subscribers]));
   const now = Date.now();
-  const enriched = videos.map((video) => ({
+  const enriched: KeywordVideo[] = videos.map((video) => ({
     ...video,
     viewsPerDay: Math.round(viewsPerDay(video, now)),
     subs: subsById.get(video.channelId) ?? null,
+    hashtags: hashtagsOf(video),
+    topics: video.topics ?? [],
   }));
 
   const medianViews = Math.round(median(enriched.map((v) => v.views)));
@@ -113,7 +138,72 @@ export function analyzeKeyword(
     score,
     trend,
     videos: enriched,
+    tags: tagFrequency(enriched, 15),
+    hashtags: hashtagFrequency(enriched, 12),
   };
+}
+
+/* --------------------------------------------------- tags and hashtags */
+
+/** #hashtags in the title and description, deduplicated, in order of appearance. */
+export function hashtagsOf(video: { title?: string; description?: string }): string[] {
+  const text = `${video.title ?? ""}\n${video.description ?? ""}`;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const match of text.matchAll(/#[\p{L}\p{N}_]{2,}/gu)) {
+    const key = normArabic(match[0]);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(match[0]);
+  }
+  return out;
+}
+
+/** How many of the videos carry each tag: count plus the share of the result set. */
+export function tagFrequency(videos: YtVideo[], limit = 15): TagStat[] {
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const video of videos) {
+    const seen = new Set<string>();
+    for (const raw of video.tags ?? []) {
+      const label = String(raw ?? "").trim().replace(/\s+/g, " ");
+      const key = normArabic(label);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const hit = counts.get(key);
+      if (hit) hit.count += 1;
+      else counts.set(key, { label, count: 1 });
+    }
+  }
+  return rankTagStats(counts, videos.length, limit);
+}
+
+/** The same counting for hashtags, so the screen can show both. */
+export function hashtagFrequency(videos: Array<{ title?: string; description?: string }>, limit = 12): TagStat[] {
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const video of videos) {
+    const seen = new Set<string>();
+    for (const tag of hashtagsOf(video)) {
+      const key = normArabic(tag);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const hit = counts.get(key);
+      if (hit) hit.count += 1;
+      else counts.set(key, { label: tag, count: 1 });
+    }
+  }
+  return rankTagStats(counts, videos.length, limit);
+}
+
+function rankTagStats(
+  counts: Map<string, { label: string; count: number }>,
+  videos: number,
+  limit: number,
+): TagStat[] {
+  const total = videos || 1;
+  return [...counts.values()]
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .slice(0, limit)
+    .map((entry) => ({ tag: entry.label, count: entry.count, share: entry.count / total }));
 }
 
 /* ------------------------------------------------------------ outliers */
