@@ -366,7 +366,7 @@ function Dashboard({ data, reportingFlag }: { data: StudioData; reportingFlag: s
           <CardContent className="space-y-3 p-5">
             <h3 className="flex items-center gap-2 text-sm font-extrabold"><Globe2 className="text-brand size-4" /> {x.countries}</h3>
             {data.countries.length ? (
-              <ul className="space-y-2">
+              <ul className="max-h-[16rem] space-y-2 overflow-y-auto pe-1">
                 {data.countries.map((c) => (
                   <li key={c.code} className="space-y-1">
                     <div className="flex justify-between text-xs">
@@ -438,9 +438,9 @@ function Dashboard({ data, reportingFlag }: { data: StudioData; reportingFlag: s
         <Card>
           <CardContent className="p-0">
             {data.videos.length ? (
-              <div className="overflow-x-auto">
+              <div className="max-h-[34rem] overflow-y-auto">
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="bg-card sticky top-0 z-10">
                     <TableRow>
                       <TableHead>{x.vTitle}</TableHead>
                       <TableHead>{x.vViews}</TableHead>
@@ -478,7 +478,7 @@ function Dashboard({ data, reportingFlag }: { data: StudioData; reportingFlag: s
         </Card>
       </section>
 
-      <VideoInsightPanel initial={data.insight} videos={data.videos} mock={data.mock} />
+      <VideoInsightPanel initial={data.insight} videos={data.videos} mock={data.mock} showLists={false} />
 
       <ReachCard reach={data.reach} flag={reportingFlag} />
 

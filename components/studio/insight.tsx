@@ -96,10 +96,13 @@ export function VideoInsightPanel({
   initial,
   videos,
   mock,
+  showLists = true,
 }: {
   initial: VideoInsight | null;
   videos: VideoRow[];
   mock: boolean;
+  /** The channel page keeps its own search/related pair, so it turns these two off. */
+  showLists?: boolean;
 }) {
   const { lang, dark } = usePrefs();
   const x = studioTexts[lang];
@@ -259,24 +262,26 @@ export function VideoInsightPanel({
         </CardContent>
       </Card>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Card>
-          <CardContent className="space-y-3 p-4 sm:p-5">
-            <h3 className="flex items-center gap-2 text-sm font-extrabold">
-              <Search className="text-brand size-4" /> {x.videoSearchTitle}
-            </h3>
-            <SourceTable rows={data?.search ?? []} empty={x.videoSearchEmpty} lang={lang} />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="space-y-3 p-4 sm:p-5">
-            <h3 className="flex items-center gap-2 text-sm font-extrabold">
-              <Video className="text-brand size-4" /> {x.videoRelatedTitle}
-            </h3>
-            <SourceTable rows={data?.related ?? []} empty={x.videoRelatedEmpty} lang={lang} scroll firstColumn={x.sourceVideo} />
-          </CardContent>
-        </Card>
-      </div>
+      {showLists ? (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Card>
+            <CardContent className="space-y-3 p-4 sm:p-5">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold">
+                <Search className="text-brand size-4" /> {x.videoSearchTitle}
+              </h3>
+              <SourceTable rows={data?.search ?? []} empty={x.videoSearchEmpty} lang={lang} scroll />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="space-y-3 p-4 sm:p-5">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold">
+                <Video className="text-brand size-4" /> {x.videoRelatedTitle}
+              </h3>
+              <SourceTable rows={data?.related ?? []} empty={x.videoRelatedEmpty} lang={lang} scroll firstColumn={x.sourceVideo} />
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -295,7 +300,7 @@ export function ChannelSearchCard({ search, related }: { search: SourceDetailRow
             </h3>
             <p className="text-muted-foreground mt-1 text-[11px] leading-relaxed">{x.channelSearchSubtitle}</p>
           </div>
-          <SourceTable rows={search} empty={x.channelSearchEmpty} lang={lang} />
+          <SourceTable rows={search} empty={x.channelSearchEmpty} lang={lang} scroll />
         </CardContent>
       </Card>
       <Card>
@@ -385,9 +390,9 @@ export function ReachCard({ reach, flag }: { reach: ReachData | null; flag: stri
               {reach.videos.length ? (
                 <div className="space-y-2 border-t border-border/60 pt-3">
                   <h4 className="text-xs font-extrabold">{x.reachVideosTitle}</h4>
-                  <div className="overflow-x-auto">
+                  <div className="max-h-[24rem] overflow-y-auto">
                     <Table>
-                      <TableHeader>
+                      <TableHeader className="bg-card sticky top-0 z-10">
                         <TableRow>
                           <TableHead>{x.vTitle}</TableHead>
                           <TableHead>{x.reachImpressions}</TableHead>
@@ -395,7 +400,7 @@ export function ReachCard({ reach, flag }: { reach: ReachData | null; flag: stri
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {reach.videos.map((v) => (
+                        {reach.videos.slice(0, 12).map((v) => (
                           <TableRow key={v.id}>
                             <TableCell className="max-w-[260px] min-w-[160px] whitespace-normal text-xs font-semibold">
                               <a href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer" className="hover:text-brand">
