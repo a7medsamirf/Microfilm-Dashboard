@@ -59,6 +59,10 @@ export interface SourceDetailRow {
   label: string;
   /** For RELATED_VIDEO rows this is the video title once we resolved it. */
   title?: string;
+  /** The channel that owns the related video, once we resolved it. */
+  channelTitle?: string;
+  /** Thumbnail URL from the API; the row falls back to YouTube's own URL for the id. */
+  thumbnail?: string;
   views: number;
   hours: number;
 }
@@ -86,7 +90,7 @@ export interface ReachVideo {
   ctr: number;
 }
 export interface ReachData {
-  state: "none" | "waiting" | "ok" | "error";
+  state: "none" | "creating" | "waiting" | "ok" | "error";
   jobId?: string;
   /** How many daily report files were read for this answer. */
   reports: number;
@@ -405,16 +409,28 @@ async function videoMeta(
 async function withTitles(token: string, rows: SourceDetailRow[]): Promise<SourceDetailRow[]> {
   const ids = rows.map((r) => r.label).filter((id) => VIDEO_ID_RE.test(id));
   if (!ids.length) return rows;
-  const titles = new Map<string, string>();
+  const found = new Map<string, { title: string; channelTitle?: string; thumbnail?: string }>();
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
-    const d = await gget<{ items?: { id: string; snippet?: { title?: string } }[] }>(
-      `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${chunk.join(",")}`,
-      token,
-    ).catch(() => null);
-    d?.items?.forEach((it) => titles.set(it.id, it.snippet?.title ?? it.id));
+    const d = await gget<{
+      items?: {
+        id: string;
+        snippet?: {
+          title?: string;
+          channelTitle?: string;
+          thumbnails?: { medium?: { url?: string }; default?: { url?: string } };
+        };
+      }[];
+    }>(`https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${chunk.join(",")}`, token).catch(() => null);
+    d?.items?.forEach((it) =>
+      found.set(it.id, {
+        title: it.snippet?.title ?? it.id,
+        channelTitle: it.snippet?.channelTitle,
+        thumbnail: it.snippet?.thumbnails?.medium?.url ?? it.snippet?.thumbnails?.default?.url,
+      }),
+    );
   }
-  return rows.map((r) => (titles.has(r.label) ? { ...r, title: titles.get(r.label) } : r));
+  return rows.map((r) => (found.has(r.label) ? { ...r, ...found.get(r.label) } : r));
 }
 
 function toRows(raw: Record<string, string | number>[]): SourceDetailRow[] {
@@ -544,13 +560,18 @@ export const REACH_MAX_REPORTS = 14;
 const REACH_TTL_MS = 30 * 60_000;
 
 let reachCache: { at: number; data: ReachData } | null = null;
+/** The reach report needs its own job; remember when we last tried to create it. */
+let reachJobAttemptAt = 0;
+const REACH_JOB_RETRY_MS = 6 * 60 * 60_000;
 
 /** Test hook: forget the in-process reach cache. */
 export function clearReachCache(): void {
   reachCache = null;
 }
 
-function parseCsv(text: string): string[][] {
+function parseCsv(raw: string): string[][] {
+  // Report files can start with a UTF-8 BOM; without this the first header cell never matches.
+  const text = raw.replace(/^\uFEFF/, "");
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -600,8 +621,20 @@ async function fetchReach(token: string): Promise<ReachData> {
   };
   try {
     const jobs = await gget<{ jobs?: { id: string; reportTypeId: string }[] }>(`${REPORTING}/jobs`, token);
-    const job = (jobs.jobs ?? []).find((j) => j.reportTypeId === REACH_REPORT_TYPE);
-    if (!job) return empty;
+    let job = (jobs.jobs ?? []).find((j) => j.reportTypeId === REACH_REPORT_TYPE);
+    if (!job) {
+      // Without this job YouTube never produces an impression file, so every cell stays empty.
+      // Create it once (reports land 24-48h later) and say so instead of showing dashes.
+      if (Date.now() - reachJobAttemptAt > REACH_JOB_RETRY_MS) {
+        reachJobAttemptAt = Date.now();
+        await createReportingJob(token, REACH_REPORT_TYPE, "microfilm-dashboard reach").catch(() => null);
+      }
+      const after = await gget<{ jobs?: { id: string; reportTypeId: string }[] }>(`${REPORTING}/jobs`, token).catch(
+        () => null,
+      );
+      job = (after?.jobs ?? []).find((j) => j.reportTypeId === REACH_REPORT_TYPE);
+      if (!job) return { ...empty, state: "creating" };
+    }
 
     const reps = await gget<{ reports?: { id: string; downloadUrl: string; startTime?: string; endTime?: string }[] }>(
       `${REPORTING}/jobs/${job.id}/reports?pageSize=60`,
@@ -650,9 +683,8 @@ async function fetchReach(token: string): Promise<ReachData> {
         ctr: v.impressions ? (v.clicks / v.impressions) * 100 : 0,
       }));
 
-    const topVideos = [...byVideo.entries()]
-      .sort((a, b) => b[1].impressions - a[1].impressions)
-      .slice(0, 12);
+    // Keep every video the report mentions: the per-video table needs a row for each one.
+    const topVideos = [...byVideo.entries()].sort((a, b) => b[1].impressions - a[1].impressions);
     const ids = topVideos.map(([id]) => id);
     const titles = new Map<string, string>();
     for (let i = 0; i < ids.length; i += 50) {
@@ -820,6 +852,14 @@ const MOCK_TITLES = [
   "مراجعة ترايبود رخيص",
 ];
 
+const MOCK_CHANNELS = ["سينما بالعربي", "قناة الرعب", "ملخصات أفلام", "Film Recap AR", "سينما كلاسيك"];
+
+const MOCK_THUMB =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    "<svg xmlns='http://www.w3.org/2000/svg' width='320' height='180'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#6366f1'/><stop offset='1' stop-color='#0ea5e9'/></linearGradient></defs><rect width='320' height='180' fill='url(#g)'/><polygon points='142,62 142,118 196,90' fill='white' opacity='0.92'/></svg>",
+  );
+
 const MOCK_SEARCH = [
   "ازاي اعمل فيلم قصير",
   "برامج مونتاج للمبتدئين",
@@ -857,6 +897,9 @@ export function mockVideoInsight(videoId = "mock0"): VideoInsight {
   const related = MOCK_TITLES.slice(0, 14).map((t, i) => ({
     label: `mockRel${i}`,
     title: t,
+    channelTitle: MOCK_CHANNELS[i % MOCK_CHANNELS.length],
+    // A neutral placeholder: the sample ids are not real videos, so no thumbnail exists.
+    thumbnail: MOCK_THUMB,
     views: Math.round(2600 * Math.pow(0.7, i)),
     hours: Math.round(95 * Math.pow(0.7, i)),
   }));

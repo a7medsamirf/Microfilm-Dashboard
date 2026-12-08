@@ -359,7 +359,16 @@ export function VideoStats() {
                                 {r.avgViewPct ? `${fmtNumber(r.avgViewPct, lang, 1)}%` : "—"}
                               </TableCell>
                               <TableCell className="text-xs tabular-nums">
-                                {r.impressions === null ? "—" : fmtCompact(r.impressions, lang)}
+                                {r.impressions === null ? (
+                                  <span
+                                    className="text-muted-foreground"
+                                    title={fill(x.impNone, { n: daysWord(data.reach?.days || 7) })}
+                                  >
+                                    —
+                                  </span>
+                                ) : (
+                                  fmtCompact(r.impressions, lang)
+                                )}
                               </TableCell>
                               <TableCell className="text-xs tabular-nums">
                                 {r.ctr === null ? "—" : `${fmtNumber(r.ctr, lang, 1)}%`}
@@ -410,14 +419,23 @@ export function VideoStats() {
           )}
           <div className="space-y-1">
             <p className="text-muted-foreground text-[11px] leading-relaxed">
-              {data.reach && data.reach.state === "ok"
+              {data.reach?.state === "ok"
                 ? fill(x.reachNote, {
                     n: daysWord(data.reach.days),
                     start: data.period.start,
                     end: data.period.end,
                   })
-                : x.reachNone}
+                : data.reach?.state === "creating"
+                  ? x.reachCreating
+                  : data.reach?.state === "waiting"
+                    ? x.reachWaiting
+                    : data.reach?.state === "error"
+                      ? fill(x.reachError, { e: data.reach.error ?? "" })
+                      : x.reachNone}
             </p>
+            {data.kindSource === "duration" ? (
+              <p className="text-muted-foreground text-[11px] leading-relaxed">{x.kindByDuration}</p>
+            ) : null}
             <p className="text-muted-foreground text-[11px] leading-relaxed">{x.missingNote}</p>
             <p className="text-muted-foreground text-[11px] leading-relaxed">{x.honest}</p>
             {data.warnings.length ? (

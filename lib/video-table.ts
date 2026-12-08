@@ -66,7 +66,16 @@ export interface VideoStatsData {
   period: { days: number; start: string; end: string };
   rows: VideoStatRow[];
   totals: VideoStatsTotals;
-  reach: { state: string; days: number; window?: { from: string; to: string } } | null;
+  reach: {
+    state: string;
+    reports: number;
+    latestEnd?: string;
+    days: number;
+    window?: { from: string; to: string };
+    error?: string;
+  } | null;
+  /** Where the Shorts/long split came from: YouTube's own type, or the length rule for all rows. */
+  kindSource: "youtube" | "duration";
   warnings: string[];
 }
 
@@ -151,31 +160,73 @@ async function metaFor(
   return map;
 }
 
-/** SHORTS / VIDEO_ON_DEMAND per video, so the table can split the two lists honestly. */
+/**
+ * SHORTS / VIDEO_ON_DEMAND per video.
+ *
+ * `video` is not a supported dimension of the playback-details report on its own, so the batch
+ * query passes the same videos as a multi-value filter: YouTube allows a filter to be added to
+ * the dimensions when it is given several values. Videos the batch misses get one query each.
+ */
 async function loadKinds(
   token: string,
   win: { startDate: string; endDate: string },
-): Promise<Map<string, "short" | "long">> {
-  const rows = await query(token, {
-    ...win,
-    dimensions: "video,creatorContentType",
-    metrics: "views",
-    sort: "-views",
-    maxResults: "200",
-  });
+  ids: string[],
+): Promise<{ map: Map<string, "short" | "long">; error?: string }> {
   const map = new Map<string, "short" | "long">();
-  for (const r of rows) {
-    const type = String(r.creatorContentType ?? "");
-    if (type === "SHORTS") map.set(String(r.video), "short");
-    else if (type === "VIDEO_ON_DEMAND") map.set(String(r.video), "long");
+  let error: string | undefined;
+  const take = (id: string, type: string) => {
+    if (type === "SHORTS") map.set(id, "short");
+    else if (type === "VIDEO_ON_DEMAND" || type === "LIVE_STREAM") map.set(id, "long");
+  };
+
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 40) chunks.push(ids.slice(i, i + 40));
+  for (const chunk of chunks) {
+    try {
+      const rows = await query(token, {
+        ...win,
+        dimensions: "video,creatorContentType",
+        filters: `video==${chunk.join(",")}`,
+        metrics: "views",
+        sort: "-views",
+        maxResults: "200",
+      });
+      for (const r of rows) take(String(r.video), String(r.creatorContentType ?? ""));
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
   }
-  return map;
+
+  for (const id of ids.filter((x) => !map.has(x)).slice(0, 25)) {
+    try {
+      const rows = await query(token, {
+        ...win,
+        dimensions: "creatorContentType",
+        filters: `video==${id}`,
+        metrics: "views",
+        sort: "-views",
+      });
+      for (const r of rows) {
+        const type = String(r.creatorContentType ?? "");
+        if (type === "SHORTS" || type === "VIDEO_ON_DEMAND" || type === "LIVE_STREAM") {
+          take(id, type);
+          break;
+        }
+      }
+    } catch (e) {
+      error = error ?? (e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  return { map, error };
 }
 
-const kindOf = (type: "short" | "long" | undefined, durationSec: number): "short" | "long" | null => {
-  if (type) return type;
-  if (durationSec > 0) return durationSec <= 60 ? "short" : "long";
-  return null;
+/** YouTube's own length limit for a Short, used only when the type itself is missing. */
+export const SHORT_MAX_SEC = 180;
+
+const kindByDuration = (durationSec: number): "short" | "long" | null => {
+  if (durationSec <= 0) return null;
+  return durationSec <= SHORT_MAX_SEC ? "short" : "long";
 };
 
 export async function loadVideoStats(token: string, days: number): Promise<VideoStatsData> {
@@ -222,10 +273,16 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
     return new Map<string, { title: string; publishedAt: string | null; durationSec: number; lifetimeViews: number | null }>();
   });
 
-  const kinds = await loadKinds(token, win).catch((e: unknown) => {
+  const kindsResult = await loadKinds(
+    token,
+    win,
+    raw.map((r) => String(r.video)),
+  ).catch((e: unknown) => {
     warnings.push(`content types: ${e instanceof Error ? e.message : String(e)}`);
-    return new Map<string, "short" | "long">();
+    return { map: new Map<string, "short" | "long">(), error: undefined };
   });
+  const kinds = kindsResult.map;
+  if (kindsResult.error) warnings.push(`content types: ${kindsResult.error}`);
 
   const reach = await loadReach(token).catch((e: unknown) => {
     warnings.push(`reach: ${e instanceof Error ? e.message : String(e)}`);
@@ -244,7 +301,7 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
       title: m?.title ?? hit?.title ?? id,
       publishedAt: m?.publishedAt ?? null,
       durationSec: m?.durationSec ?? 0,
-      kind: kindOf(kinds.get(id), m?.durationSec ?? 0),
+      kind: kinds.get(id) ?? null,
       views: num(r.views),
       hours: num(r.estimatedMinutesWatched) / 60,
       avgViewSec: num(r.averageViewDuration),
@@ -273,7 +330,7 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
         title: u.title,
         publishedAt: u.publishedAt ?? null,
         durationSec: u.durationSec ?? 0,
-        kind: kindOf(kinds.get(u.id), u.durationSec ?? 0),
+        kind: kinds.get(u.id) ?? null,
         views: 0,
         hours: 0,
         avgViewSec: 0,
@@ -294,6 +351,15 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
   }
 
   rows.sort((a, b) => b.views - a.views || (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""));
+
+  // Never mix the two answers: either every video carries YouTube's own type, or the whole
+  // table is classified by length and the page says so.
+  const kindSource: "youtube" | "duration" =
+    rows.length > 0 && rows.every((r) => r.kind !== null) ? "youtube" : "duration";
+  if (kindSource === "duration") {
+    for (const row of rows) row.kind = kindByDuration(row.durationSec);
+    if (rows.length) warnings.push("content types: YouTube did not return a type for every video, classified by length");
+  }
 
   const views = rows.reduce((s, r) => s + r.views, 0);
   const sum = (pick: (r: VideoStatRow) => number) => rows.reduce((s, r) => s + pick(r), 0);
@@ -323,7 +389,17 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
     period: { days, start: win.startDate, end: win.endDate },
     rows,
     totals,
-    reach: reach ? { state: reach.state, days: reach.days.length, window: reach.window } : null,
+    reach: reach
+      ? {
+          state: reach.state,
+          reports: reach.reports,
+          latestEnd: reach.latestEnd,
+          days: reach.days.length,
+          window: reach.window,
+          error: reach.error,
+        }
+      : null,
+    kindSource,
     warnings,
   };
 }
@@ -406,7 +482,14 @@ export function mockVideoStats(days: number): VideoStatsData {
       impressions,
       ctr: impressions ? (clicks / impressions) * 100 : null,
     },
-    reach: { state: "ok", days: 7, window: { from: dayStr(addDays(end, -6)), to: dayStr(end) } },
+    reach: {
+      state: "ok",
+      reports: 7,
+      latestEnd: dayStr(addDays(end, -1)),
+      days: 7,
+      window: { from: dayStr(addDays(end, -6)), to: dayStr(end) },
+    },
+    kindSource: "youtube",
     warnings: [],
   };
 }
@@ -492,7 +575,7 @@ export async function loadOneVideo(token: string, days: number, videoId: string)
         title: m?.title ?? hit?.title ?? videoId,
         publishedAt: m?.publishedAt ?? null,
         durationSec: m?.durationSec ?? 0,
-        kind: kindOf(undefined, m?.durationSec ?? 0),
+        kind: kindByDuration(m?.durationSec ?? 0),
         views: num(raw.views),
         hours: num(raw.estimatedMinutesWatched) / 60,
         avgViewSec: num(raw.averageViewDuration),

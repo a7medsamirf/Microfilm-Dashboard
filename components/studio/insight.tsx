@@ -12,6 +12,10 @@ import { usePrefs } from "@/components/prefs";
 import { fmtNumber, fmtShortDate } from "@/lib/format";
 import type { ReachData, SourceDetailRow, VideoInsight, VideoRow } from "@/lib/studio";
 import { studioTexts } from "@/components/studio/texts";
+import { VideoThumb } from "@/components/vidiq/score";
+
+/** Same shape as the server-side video id check; kept local so this client file stays server-free. */
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{4,20}$/;
 
 function fill(s: string, vars: Record<string, string | number>) {
   let out = s;
@@ -31,23 +35,26 @@ function SourceTable({
   empty,
   lang,
   scroll,
+  firstColumn,
 }: {
   rows: SourceDetailRow[];
   empty: string;
   lang: "ar" | "en";
   /** Long lists keep ten rows in view and scroll inside their own box. */
   scroll?: boolean;
+  /** Header of the first column: "term" for search terms, "video" for suggested videos. */
+  firstColumn?: string;
 }) {
   const x = studioTexts[lang];
   if (!rows.length) return <p className="text-muted-foreground text-xs">{empty}</p>;
   const boxed = Boolean(scroll) && rows.length > 10;
   return (
     <div className="space-y-1">
-      <div className={boxed ? "max-h-[32rem] overflow-y-auto rounded-xl border" : undefined}>
+      <div className={boxed ? "max-h-[40rem] overflow-y-auto rounded-xl border" : undefined}>
         <Table>
           <TableHeader className={boxed ? "bg-card sticky top-0 z-10" : undefined}>
             <TableRow>
-              <TableHead>{x.sourceTerm}</TableHead>
+              <TableHead>{firstColumn ?? x.sourceTerm}</TableHead>
               <TableHead>{x.sourceViews}</TableHead>
               <TableHead>{x.sourceHours}</TableHead>
             </TableRow>
@@ -55,8 +62,20 @@ function SourceTable({
           <TableBody>
             {rows.map((r) => (
               <TableRow key={r.label}>
-                <TableCell className="max-w-[280px] min-w-[140px] whitespace-normal text-xs font-semibold">
-                  {r.title ?? r.label}
+                <TableCell className="max-w-[320px] min-w-[200px] whitespace-normal">
+                  {r.title && VIDEO_ID_RE.test(r.label) ? (
+                    <div className="flex items-center gap-2">
+                      <VideoThumb id={r.label} title={r.title} thumbnail={r.thumbnail} className="w-16" />
+                      <div className="min-w-0">
+                        <p className="line-clamp-2 text-xs font-semibold">{r.title}</p>
+                        {r.channelTitle ? (
+                          <p className="text-muted-foreground mt-0.5 text-[10px]">{r.channelTitle}</p>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="text-xs font-semibold">{r.title ?? r.label}</span>
+                  )}
                 </TableCell>
                 <TableCell className="tabular-nums">{fmtNumber(r.views, lang)}</TableCell>
                 <TableCell className="tabular-nums">{fmtNumber(r.hours, lang, 1)}</TableCell>
@@ -254,7 +273,7 @@ export function VideoInsightPanel({
             <h3 className="flex items-center gap-2 text-sm font-extrabold">
               <Video className="text-brand size-4" /> {x.videoRelatedTitle}
             </h3>
-            <SourceTable rows={data?.related ?? []} empty={x.videoRelatedEmpty} lang={lang} scroll />
+            <SourceTable rows={data?.related ?? []} empty={x.videoRelatedEmpty} lang={lang} scroll firstColumn={x.sourceVideo} />
           </CardContent>
         </Card>
       </div>
@@ -287,7 +306,7 @@ export function ChannelSearchCard({ search, related }: { search: SourceDetailRow
             </h3>
             <p className="text-muted-foreground mt-1 text-[11px] leading-relaxed">{x.channelRelatedSubtitle}</p>
           </div>
-          <SourceTable rows={related} empty={x.channelSearchEmpty} lang={lang} scroll />
+          <SourceTable rows={related} empty={x.channelSearchEmpty} lang={lang} scroll firstColumn={x.sourceVideo} />
         </CardContent>
       </Card>
     </section>
