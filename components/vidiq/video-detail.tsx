@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   Clock,
+  Download,
   ExternalLink,
   Eye,
   MessageSquare,
@@ -111,6 +112,10 @@ export function VideoDetail({ state }: { state: OneVideoState }) {
 
   const data = state.data;
   const row = data.row;
+  // YouTube's own "suggested next to this video" list, from the traffic-sources report.
+  const suggested = (data.insight?.related ?? [])
+    .filter((r) => /^[A-Za-z0-9_-]{4,20}$/.test(r.label))
+    .slice(0, 10);
   const labels = data.daily.map((d) => fmtShortDate(d.date, lang));
   const values = data.daily.map((d) => (metric === "views" ? d.views : Math.round(d.hours * 10) / 10));
 
@@ -141,12 +146,24 @@ export function VideoDetail({ state }: { state: OneVideoState }) {
                 {data.period.start} → {data.period.end}
               </span>
             </p>
-            <a href={`https://www.youtube.com/watch?v=${row.id}`} target="_blank" rel="noreferrer">
-              <Button size="sm" variant="outline">
-                <ExternalLink className="size-3.5" />
-                {x.openYouTube}
-              </Button>
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <a href={`https://www.youtube.com/watch?v=${row.id}`} target="_blank" rel="noreferrer">
+                <Button size="sm" variant="outline">
+                  <ExternalLink className="size-3.5" />
+                  {x.openYouTube}
+                </Button>
+              </a>
+              <a
+                href={`/api/export/video?id=${encodeURIComponent(row.id)}&days=${data.period.days}`}
+                download
+                title={x.downloadHint}
+              >
+                <Button size="sm">
+                  <Download className="size-3.5" />
+                  {x.download}
+                </Button>
+              </a>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -163,6 +180,38 @@ export function VideoDetail({ state }: { state: OneVideoState }) {
         <Kpi icon={MessageSquare} label={x.kpiComments} value={fmtNumber(row.comments, lang)} />
         <Kpi icon={Share2} label={x.kpiShares} value={fmtNumber(row.shares, lang)} />
       </div>
+
+      {suggested.length ? (
+        <Card>
+          <CardContent className="space-y-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-extrabold">{x.suggestedTitle}</h2>
+              <span className="text-muted-foreground text-[11px] font-semibold">
+                {x.suggestedNote}
+              </span>
+            </div>
+            <div className="flex snap-x gap-3 overflow-x-auto pb-2">
+              {suggested.map((v) => (
+                <a
+                  key={v.label}
+                  href={`https://www.youtube.com/watch?v=${v.label}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="group w-44 shrink-0 snap-start space-y-1.5"
+                >
+                  <VideoThumb id={v.label} title={v.title ?? v.label} className="w-44" />
+                  <p className="group-hover:text-brand line-clamp-2 text-[11px] font-semibold" dir="auto">
+                    {v.title ?? v.label}
+                  </p>
+                  <p className="text-muted-foreground text-[10px] tabular-nums">
+                    {fmtCompact(v.views, lang)} {x.suggestedViews} · {fmtNumber(v.hours, lang, 1)} {x.suggestedHours}
+                  </p>
+                </a>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <p className="text-muted-foreground text-[11px] leading-relaxed">
         {data.reach && data.reach.state === "ok"
