@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { ChevronDown, Filter, Rocket } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { SetupCard } from "@/components/vidiq/setup-card";
 import { HonestNote, VideoThumb } from "@/components/vidiq/score";
 import { fmtCompact, fmtNumber } from "@/lib/format";
 import { findOutliers, type OutlierRow, type OutlierVideo } from "@/lib/vidiq";
+import { VideoStats } from "@/components/vidiq/video-stats";
 
 export interface OutlierGroup {
   id: string;
@@ -52,9 +54,11 @@ function Row({
   row,
   lang,
   t,
+  own,
 }: {
   row: OutlierRow;
   lang: "ar" | "en";
+  own: boolean;
   t: (k: "out.multiple" | "out.short" | "out.vph" | "out.days") => string;
 }) {
   return (
@@ -66,14 +70,24 @@ function Row({
         className="w-20 sm:w-24"
       />
       <div className="min-w-0 flex-1">
-        <a
-          href={`https://www.youtube.com/watch?v=${row.video.id}`}
-          target="_blank"
-          rel="noreferrer"
-          className="hover:text-brand block truncate text-xs font-bold sm:text-sm"
-        >
-          {row.video.title}
-        </a>
+        {own ? (
+          <Link
+            href={`/outliers/${row.video.id}`}
+            className="hover:text-brand block truncate text-xs font-bold sm:text-sm"
+            title={row.video.title}
+          >
+            {row.video.title}
+          </Link>
+        ) : (
+          <a
+            href={`https://www.youtube.com/watch?v=${row.video.id}`}
+            target="_blank"
+            rel="noreferrer"
+            className="hover:text-brand block truncate text-xs font-bold sm:text-sm"
+          >
+            {row.video.title}
+          </a>
+        )}
         <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]">
           <Badge variant={multipleVariant(row.multiple)} className="shrink-0 gap-1" dir="auto">
             ×{fmtNumber(row.multiple, lang, row.multiple >= 10 ? 0 : 1)} {t("out.multiple")}
@@ -163,6 +177,7 @@ export function OutliersBoard({
             </CardContent>
           </Card>
         ) : null}
+        <VideoStats />
       </div>
     );
   }
@@ -228,7 +243,7 @@ export function OutliersBoard({
               {rows.length ? (
                 <div className="divide-y divide-border/60">
                   {rows.map((row) => (
-                    <Row key={row.video.id} row={row} lang={lang} t={t} />
+                    <Row key={row.video.id} row={row} lang={lang} t={t} own={g.own} />
                   ))}
                 </div>
               ) : (
@@ -244,6 +259,8 @@ export function OutliersBoard({
           </Card>
         );
       })}
+
+      <VideoStats />
 
       <HonestNote textKey="out.honest" />
     </div>
