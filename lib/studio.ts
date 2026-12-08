@@ -813,6 +813,11 @@ const MOCK_TITLES = [
   "تجربة مايك لاسلكي رخيص",
   "تحدي فيلم في 24 ساعة",
   "رد على أسئلتكم",
+  "أرخص إعداد تصوير في البيت",
+  "ليه الفيديو بتاعك مش بيتشاف",
+  "أول دقيقة في الفيديو",
+  "تجربة عدسة 50mm",
+  "مراجعة ترايبود رخيص",
 ];
 
 const MOCK_SEARCH = [
@@ -849,7 +854,7 @@ export function mockVideoInsight(videoId = "mock0"): VideoInsight {
     views: Math.round(4200 * Math.pow(0.72, i)),
     hours: Math.round(180 * Math.pow(0.7, i)),
   }));
-  const related = MOCK_TITLES.slice(0, 5).map((t, i) => ({
+  const related = MOCK_TITLES.slice(0, 14).map((t, i) => ({
     label: `mockRel${i}`,
     title: t,
     views: Math.round(2600 * Math.pow(0.7, i)),

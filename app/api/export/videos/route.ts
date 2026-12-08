@@ -13,6 +13,7 @@ const COLUMNS: { key: ColKey; label: string }[] = [
   { key: "title", label: "title" },
   { key: "published_date", label: "published_date" },
   { key: "durationSec", label: "duration_sec" },
+  { key: "kind", label: "kind" },
   { key: "views", label: "views" },
   { key: "hours", label: "watch_hours" },
   { key: "avgViewSec", label: "avg_view_sec" },
@@ -62,10 +63,15 @@ export async function GET(req: Request) {
 
   if (format === "json") return NextResponse.json(data, { headers: { "cache-control": "no-store" } });
 
+  // ?kind=short|long exports just that list, the same split the table shows.
+  const kind = (url.searchParams.get("kind") || "").toLowerCase();
+  const rows = kind === "short" || kind === "long" ? data.rows.filter((r) => r.kind === kind) : data.rows;
+
   const lines = [COLUMNS.map((c) => c.label).join(",")];
-  for (const row of data.rows) lines.push(COLUMNS.map((c) => csvField(cell(row, c.key))).join(","));
+  for (const row of rows) lines.push(COLUMNS.map((c) => csvField(cell(row, c.key))).join(","));
   const body = `\uFEFF${lines.join("\r\n")}\r\n`;
-  const name = `microfilm-videos-${data.period.days}d-${data.period.end}.csv`;
+  const suffix = kind === "short" || kind === "long" ? `-${kind}` : "";
+  const name = `microfilm-videos${suffix}-${data.period.days}d-${data.period.end}.csv`;
 
   return new NextResponse(body, {
     headers: {

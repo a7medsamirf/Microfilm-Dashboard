@@ -26,31 +26,48 @@ function clock(sec: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function SourceTable({ rows, empty, lang }: { rows: SourceDetailRow[]; empty: string; lang: "ar" | "en" }) {
+function SourceTable({
+  rows,
+  empty,
+  lang,
+  scroll,
+}: {
+  rows: SourceDetailRow[];
+  empty: string;
+  lang: "ar" | "en";
+  /** Long lists keep ten rows in view and scroll inside their own box. */
+  scroll?: boolean;
+}) {
   const x = studioTexts[lang];
   if (!rows.length) return <p className="text-muted-foreground text-xs">{empty}</p>;
+  const boxed = Boolean(scroll) && rows.length > 10;
   return (
-    <div className="overflow-x-auto">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{x.sourceTerm}</TableHead>
-            <TableHead>{x.sourceViews}</TableHead>
-            <TableHead>{x.sourceHours}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((r) => (
-            <TableRow key={r.label}>
-              <TableCell className="max-w-[280px] min-w-[140px] whitespace-normal text-xs font-semibold">
-                {r.title ?? r.label}
-              </TableCell>
-              <TableCell className="tabular-nums">{fmtNumber(r.views, lang)}</TableCell>
-              <TableCell className="tabular-nums">{fmtNumber(r.hours, lang, 1)}</TableCell>
+    <div className="space-y-1">
+      <div className={boxed ? "max-h-[32rem] overflow-y-auto rounded-xl border" : undefined}>
+        <Table>
+          <TableHeader className={boxed ? "bg-card sticky top-0 z-10" : undefined}>
+            <TableRow>
+              <TableHead>{x.sourceTerm}</TableHead>
+              <TableHead>{x.sourceViews}</TableHead>
+              <TableHead>{x.sourceHours}</TableHead>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.label}>
+                <TableCell className="max-w-[280px] min-w-[140px] whitespace-normal text-xs font-semibold">
+                  {r.title ?? r.label}
+                </TableCell>
+                <TableCell className="tabular-nums">{fmtNumber(r.views, lang)}</TableCell>
+                <TableCell className="tabular-nums">{fmtNumber(r.hours, lang, 1)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      {boxed ? (
+        <p className="text-muted-foreground text-[10px]">{fill(x.sourceScrollHint, { n: fmtNumber(rows.length, lang) })}</p>
+      ) : null}
     </div>
   );
 }
@@ -237,7 +254,7 @@ export function VideoInsightPanel({
             <h3 className="flex items-center gap-2 text-sm font-extrabold">
               <Video className="text-brand size-4" /> {x.videoRelatedTitle}
             </h3>
-            <SourceTable rows={data?.related ?? []} empty={x.videoRelatedEmpty} lang={lang} />
+            <SourceTable rows={data?.related ?? []} empty={x.videoRelatedEmpty} lang={lang} scroll />
           </CardContent>
         </Card>
       </div>
@@ -270,7 +287,7 @@ export function ChannelSearchCard({ search, related }: { search: SourceDetailRow
             </h3>
             <p className="text-muted-foreground mt-1 text-[11px] leading-relaxed">{x.channelRelatedSubtitle}</p>
           </div>
-          <SourceTable rows={related} empty={x.channelSearchEmpty} lang={lang} />
+          <SourceTable rows={related} empty={x.channelSearchEmpty} lang={lang} scroll />
         </CardContent>
       </Card>
     </section>

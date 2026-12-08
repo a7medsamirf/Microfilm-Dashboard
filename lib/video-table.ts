@@ -23,6 +23,8 @@ export interface VideoStatRow {
   title: string;
   publishedAt: string | null;
   durationSec: number;
+  /** SHORTS or long-form, from Analytics' creatorContentType; falls back to the length. */
+  kind: "short" | "long" | null;
   views: number;
   hours: number;
   avgViewSec: number;
@@ -149,6 +151,33 @@ async function metaFor(
   return map;
 }
 
+/** SHORTS / VIDEO_ON_DEMAND per video, so the table can split the two lists honestly. */
+async function loadKinds(
+  token: string,
+  win: { startDate: string; endDate: string },
+): Promise<Map<string, "short" | "long">> {
+  const rows = await query(token, {
+    ...win,
+    dimensions: "video,creatorContentType",
+    metrics: "views",
+    sort: "-views",
+    maxResults: "200",
+  });
+  const map = new Map<string, "short" | "long">();
+  for (const r of rows) {
+    const type = String(r.creatorContentType ?? "");
+    if (type === "SHORTS") map.set(String(r.video), "short");
+    else if (type === "VIDEO_ON_DEMAND") map.set(String(r.video), "long");
+  }
+  return map;
+}
+
+const kindOf = (type: "short" | "long" | undefined, durationSec: number): "short" | "long" | null => {
+  if (type) return type;
+  if (durationSec > 0) return durationSec <= 60 ? "short" : "long";
+  return null;
+};
+
 export async function loadVideoStats(token: string, days: number): Promise<VideoStatsData> {
   // Analytics lags a day or two, so the window ends yesterday, like the studio page.
   const end = addDays(new Date(), -1);
@@ -193,6 +222,11 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
     return new Map<string, { title: string; publishedAt: string | null; durationSec: number; lifetimeViews: number | null }>();
   });
 
+  const kinds = await loadKinds(token, win).catch((e: unknown) => {
+    warnings.push(`content types: ${e instanceof Error ? e.message : String(e)}`);
+    return new Map<string, "short" | "long">();
+  });
+
   const reach = await loadReach(token).catch((e: unknown) => {
     warnings.push(`reach: ${e instanceof Error ? e.message : String(e)}`);
     return null;
@@ -210,6 +244,7 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
       title: m?.title ?? hit?.title ?? id,
       publishedAt: m?.publishedAt ?? null,
       durationSec: m?.durationSec ?? 0,
+      kind: kindOf(kinds.get(id), m?.durationSec ?? 0),
       views: num(r.views),
       hours: num(r.estimatedMinutesWatched) / 60,
       avgViewSec: num(r.averageViewDuration),
@@ -238,6 +273,7 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
         title: u.title,
         publishedAt: u.publishedAt ?? null,
         durationSec: u.durationSec ?? 0,
+        kind: kindOf(kinds.get(u.id), u.durationSec ?? 0),
         views: 0,
         hours: 0,
         avgViewSec: 0,
@@ -320,13 +356,15 @@ export function mockVideoStats(days: number): VideoStatsData {
   const rows: VideoStatRow[] = MOCK_VIDEOS.map((title, i) => {
     const views = Math.round((2600 / Math.pow(1.45, i)) * (days / 28) * (0.85 + r() * 0.3));
     const avgViewPct = 32 + r() * 16;
-    const durationSec = 600 + Math.round(r() * 420);
+    // Two of the sample videos are Shorts so both lists have rows in mock mode.
+    const durationSec = i % 4 === 3 ? 42 + Math.round(r() * 15) : 600 + Math.round(r() * 420);
     const impressions = Math.round(views * (6 + r() * 8));
     return {
       id: `mock${i}`,
       title,
       publishedAt: addDays(end, -(3 + i * 6)).toISOString(),
       durationSec,
+      kind: durationSec <= 60 ? "short" : "long",
       views,
       hours: (views * (durationSec * (avgViewPct / 100))) / 3600,
       avgViewSec: Math.round(durationSec * (avgViewPct / 100)),
@@ -401,6 +439,7 @@ const emptyRow = (id: string): VideoStatRow => ({
   title: id,
   publishedAt: null,
   durationSec: 0,
+  kind: null,
   views: 0,
   hours: 0,
   avgViewSec: 0,
@@ -453,6 +492,7 @@ export async function loadOneVideo(token: string, days: number, videoId: string)
         title: m?.title ?? hit?.title ?? videoId,
         publishedAt: m?.publishedAt ?? null,
         durationSec: m?.durationSec ?? 0,
+        kind: kindOf(undefined, m?.durationSec ?? 0),
         views: num(raw.views),
         hours: num(raw.estimatedMinutesWatched) / 60,
         avgViewSec: num(raw.averageViewDuration),

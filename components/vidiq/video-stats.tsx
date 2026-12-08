@@ -13,7 +13,7 @@ import { SetupCard } from "@/components/vidiq/setup-card";
 import { VideoThumb } from "@/components/vidiq/score";
 import { videoStatsTexts } from "@/components/vidiq/video-stats-texts";
 import { fmtCompact, fmtMultiplier, fmtNumber, fmtShortDate } from "@/lib/format";
-import type { VideoStatRow, VideoStatsData } from "@/lib/video-table";
+import type { VideoStatRow, VideoStatsData, VideoStatsTotals } from "@/lib/video-table";
 
 type SortKey =
   | "views"
@@ -99,14 +99,14 @@ export function VideoStats() {
     });
   }, [data, query, sort]);
 
-  // How each video stands against the channel and against the last 10 uploads.
-  const ratios = useMemo(() => {
+  // How each video stands against its own list (Shorts against Shorts, long against long)
+  // and against the last 10 uploads of that same list.
+  const ratiosFor = (list: VideoStatRow[]) => {
     const map = new Map<string, { channel: number | null; recent: number | null }>();
-    if (!data || data.rows.length === 0) return map;
-    const avg = data.rows.reduce((s, r) => s + r.views, 0) / data.rows.length;
-    // Newest first, then leave the video itself out of its own baseline.
-    const byDate = [...data.rows].sort((a, b) => (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""));
-    for (const r of data.rows) {
+    if (list.length === 0) return map;
+    const avg = list.reduce((s, r) => s + r.views, 0) / list.length;
+    const byDate = [...list].sort((a, b) => (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""));
+    for (const r of list) {
       const peers = byDate.filter((x) => x.id !== r.id).slice(0, 10);
       const recentAvg = peers.length >= 3 ? peers.reduce((s, x) => s + x.views, 0) / peers.length : 0;
       map.set(r.id, {
@@ -115,7 +115,41 @@ export function VideoStats() {
       });
     }
     return map;
-  }, [data]);
+  };
+
+  // Shorts and long-form are two different games, so they get two lists.
+  const groups = useMemo(() => {
+    const list = [
+      { key: "long", label: x.groupLong, rows: rows.filter((r) => r.kind !== "short") },
+      { key: "short", label: x.groupShorts, rows: rows.filter((r) => r.kind === "short") },
+    ];
+    return list.filter((g) => g.rows.length > 0);
+  }, [rows, x.groupLong, x.groupShorts]);
+
+  const totalsFor = (list: VideoStatRow[]): VideoStatsTotals => {
+    const sum = (pick: (r: VideoStatRow) => number) => list.reduce((total, r) => total + pick(r), 0);
+    const views = sum((r) => r.views);
+    const hasImpressions = list.some((r) => r.impressions !== null);
+    const impressions = hasImpressions ? sum((r) => r.impressions ?? 0) : null;
+    const clicks = sum((r) => ((r.impressions ?? 0) * (r.ctr ?? 0)) / 100);
+    const gained = sum((r) => r.subsGained);
+    const lost = sum((r) => r.subsLost);
+    return {
+      videos: list.length,
+      views,
+      hours: sum((r) => r.hours),
+      likes: sum((r) => r.likes),
+      comments: sum((r) => r.comments),
+      shares: sum((r) => r.shares),
+      subsGained: gained,
+      subsLost: lost,
+      subsNet: gained - lost,
+      avgViewSec: views ? sum((r) => r.avgViewSec * r.views) / views : 0,
+      avgViewPct: views ? sum((r) => r.avgViewPct * r.views) / views : 0,
+      impressions,
+      ctr: impressions ? (clicks / impressions) * 100 : null,
+    };
+  };
 
   // Arabic counts 3-10 with "أيام" and 11+ with "يوم".
   const daysWord = (n: number) => (lang === "ar" ? (n >= 3 && n <= 10 ? `${n} أيام` : `${n} يوم`) : `${n} days`);
@@ -238,115 +272,142 @@ export function VideoStats() {
           ) : rows.length === 0 ? (
             <p className="text-muted-foreground text-sm">{x.noMatch}</p>
           ) : (
-            <Card>
-              <CardContent className="p-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="min-w-[220px]">{x.colVideo}</TableHead>
-                      {head("publishedAt", x.colDate)}
-                      {head("durationSec", x.colLen)}
-                      {head("views", x.colViews)}
-                      <TableHead className="whitespace-nowrap" title={x.cmpHint}>
-                        {x.colVsChannel}
-                      </TableHead>
-                      <TableHead className="whitespace-nowrap" title={x.cmpHintLast}>
-                        {x.colVsLast10}
-                      </TableHead>
-                      {head("hours", x.colHours)}
-                      {head("avgViewSec", x.colAvg)}
-                      {head("avgViewPct", x.colPct)}
-                      {head("impressions", x.colImp)}
-                      {head("ctr", x.colCtr)}
-                      {head("likes", x.colLikes)}
-                      {head("comments", x.colComments)}
-                      {head("shares", x.colShares)}
-                      {head("subsNet", x.colSubs)}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rows.map((r) => (
-                      <TableRow key={r.id}>
-                        <TableCell className="min-w-[220px]">
-                          <Link href={`/outliers/${r.id}`} className="group flex items-center gap-2" title={x.open}>
-                            <VideoThumb id={r.id} title={r.title} className="w-16" />
-                            <span className="group-hover:text-brand line-clamp-2 text-xs font-semibold">{r.title}</span>
-                          </Link>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-xs tabular-nums">
-                          {r.publishedAt ? fmtShortDate(r.publishedAt, lang) : "—"}
-                        </TableCell>
-                        <TableCell className="text-xs tabular-nums">{fmtDur(r.durationSec)}</TableCell>
-                        <TableCell className="text-xs font-bold tabular-nums">{fmtNumber(r.views, lang)}</TableCell>
-                        <TableCell className="text-xs tabular-nums">
-                          {(() => {
-                            const ratio = ratios.get(r.id)?.channel;
-                            if (ratio === null || ratio === undefined) return "—";
-                            return (
-                              <span className={ratio >= 1 ? "text-success font-bold" : "text-muted-foreground"}>
-                                {fmtMultiplier(ratio, lang)}
+            <div className="space-y-3">
+              {groups.map((group) => {
+                const totals = totalsFor(group.rows);
+                const ratios = ratiosFor(group.rows);
+                return (
+                  <Card key={group.key}>
+                    <CardContent className="p-0">
+                      <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
+                        <h3 className="text-xs font-extrabold">{group.label}</h3>
+                        <div className="flex items-center gap-2">
+                          <span className="text-muted-foreground text-[11px] font-semibold">
+                            {fill(x.videosCount, { n: fmtNumber(group.rows.length, lang) })}
+                          </span>
+                          <a href={`/api/export/videos?days=${days}&kind=${group.key}`} download>
+                            <Button size="sm" variant="outline">
+                              <Download className="size-3.5" />
+                              {x.csv}
+                            </Button>
+                          </a>
+                        </div>
+                      </div>
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead className="min-w-[220px]">{x.colVideo}</TableHead>
+                            {head("publishedAt", x.colDate)}
+                            {head("durationSec", x.colLen)}
+                            {head("views", x.colViews)}
+                            <TableHead className="whitespace-nowrap" title={x.cmpHint}>
+                              {x.colVsChannel}
+                            </TableHead>
+                            <TableHead className="whitespace-nowrap" title={x.cmpHintLast}>
+                              {x.colVsLast10}
+                            </TableHead>
+                            {head("hours", x.colHours)}
+                            {head("avgViewSec", x.colAvg)}
+                            {head("avgViewPct", x.colPct)}
+                            {head("impressions", x.colImp)}
+                            {head("ctr", x.colCtr)}
+                            {head("likes", x.colLikes)}
+                            {head("comments", x.colComments)}
+                            {head("shares", x.colShares)}
+                            {head("subsNet", x.colSubs)}
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {group.rows.map((r) => (
+                            <TableRow key={r.id}>
+                              <TableCell className="min-w-[220px]">
+                                <Link href={`/outliers/${r.id}`} className="group flex items-center gap-2" title={x.open}>
+                                  <VideoThumb id={r.id} title={r.title} className="w-16" />
+                                  <span className="group-hover:text-brand line-clamp-2 text-xs font-semibold">{r.title}</span>
+                                </Link>
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap text-xs tabular-nums">
+                                {r.publishedAt ? fmtShortDate(r.publishedAt, lang) : "—"}
+                              </TableCell>
+                              <TableCell className="text-xs tabular-nums">{fmtDur(r.durationSec)}</TableCell>
+                              <TableCell className="text-xs font-bold tabular-nums">{fmtNumber(r.views, lang)}</TableCell>
+                              <TableCell className="text-xs tabular-nums">
+                                {(() => {
+                                  const ratio = ratios.get(r.id)?.channel;
+                                  if (ratio === null || ratio === undefined) return "—";
+                                  return (
+                                    <span className={ratio >= 1 ? "text-success font-bold" : "text-muted-foreground"}>
+                                      {fmtMultiplier(ratio, lang)}
+                                    </span>
+                                  );
+                                })()}
+                              </TableCell>
+                              <TableCell className="text-xs tabular-nums">
+                                {(() => {
+                                  const ratio = ratios.get(r.id)?.recent;
+                                  if (ratio === null || ratio === undefined) return "—";
+                                  return (
+                                    <span className={ratio >= 1 ? "text-success font-bold" : "text-muted-foreground"}>
+                                      {fmtMultiplier(ratio, lang)}
+                                    </span>
+                                  );
+                                })()}
+                              </TableCell>
+                              <TableCell className="text-xs tabular-nums">{fmtNumber(r.hours, lang, 1)}</TableCell>
+                              <TableCell className="text-xs tabular-nums">{fmtDur(r.avgViewSec)}</TableCell>
+                              <TableCell className="text-xs tabular-nums">
+                                {r.avgViewPct ? `${fmtNumber(r.avgViewPct, lang, 1)}%` : "—"}
+                              </TableCell>
+                              <TableCell className="text-xs tabular-nums">
+                                {r.impressions === null ? "—" : fmtCompact(r.impressions, lang)}
+                              </TableCell>
+                              <TableCell className="text-xs tabular-nums">
+                                {r.ctr === null ? "—" : `${fmtNumber(r.ctr, lang, 1)}%`}
+                              </TableCell>
+                              <TableCell className="text-xs tabular-nums">{fmtNumber(r.likes, lang)}</TableCell>
+                              <TableCell className="text-xs tabular-nums">{fmtNumber(r.comments, lang)}</TableCell>
+                              <TableCell className="text-xs tabular-nums">{fmtNumber(r.shares, lang)}</TableCell>
+                              <TableCell className="text-xs tabular-nums">{fmtNumber(r.subsNet, lang)}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                        <tfoot>
+                          <TableRow className="bg-muted/40 font-extrabold">
+                            <TableCell className="text-xs">
+                              {x.total}
+                              <span className="text-muted-foreground ms-2 font-semibold">
+                                {fill(x.videosCount, { n: fmtNumber(totals.videos, lang) })}
                               </span>
-                            );
-                          })()}
-                        </TableCell>
-                        <TableCell className="text-xs tabular-nums">
-                          {(() => {
-                            const ratio = ratios.get(r.id)?.recent;
-                            if (ratio === null || ratio === undefined) return "—";
-                            return (
-                              <span className={ratio >= 1 ? "text-success font-bold" : "text-muted-foreground"}>
-                                {fmtMultiplier(ratio, lang)}
-                              </span>
-                            );
-                          })()}
-                        </TableCell>
-                        <TableCell className="text-xs tabular-nums">{fmtNumber(r.hours, lang, 1)}</TableCell>
-                        <TableCell className="text-xs tabular-nums">{fmtDur(r.avgViewSec)}</TableCell>
-                        <TableCell className="text-xs tabular-nums">{r.avgViewPct ? `${fmtNumber(r.avgViewPct, lang, 1)}%` : "—"}</TableCell>
-                        <TableCell className="text-xs tabular-nums">{r.impressions === null ? "—" : fmtCompact(r.impressions, lang)}</TableCell>
-                        <TableCell className="text-xs tabular-nums">{r.ctr === null ? "—" : `${fmtNumber(r.ctr, lang, 1)}%`}</TableCell>
-                        <TableCell className="text-xs tabular-nums">{fmtNumber(r.likes, lang)}</TableCell>
-                        <TableCell className="text-xs tabular-nums">{fmtNumber(r.comments, lang)}</TableCell>
-                        <TableCell className="text-xs tabular-nums">{fmtNumber(r.shares, lang)}</TableCell>
-                        <TableCell className="text-xs tabular-nums">{fmtNumber(r.subsNet, lang)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                  <tfoot>
-                    <TableRow className="bg-muted/40 font-extrabold">
-                      <TableCell className="text-xs">
-                        {x.total}
-                        <span className="text-muted-foreground ms-2 font-semibold">
-                          {fill(x.videosCount, { n: fmtNumber(data.totals.videos, lang) })}
-                        </span>
-                      </TableCell>
-                      <TableCell />
-                      <TableCell />
-                      <TableCell className="text-xs tabular-nums">{fmtNumber(data.totals.views, lang)}</TableCell>
-                      <TableCell />
-                      <TableCell />
-                      <TableCell className="text-xs tabular-nums">{fmtNumber(data.totals.hours, lang, 1)}</TableCell>
-                      <TableCell className="text-xs tabular-nums">{fmtDur(data.totals.avgViewSec)}</TableCell>
-                      <TableCell className="text-xs tabular-nums">
-                        {data.totals.avgViewPct ? `${fmtNumber(data.totals.avgViewPct, lang, 1)}%` : "—"}
-                      </TableCell>
-                      <TableCell className="text-xs tabular-nums">
-                        {data.totals.impressions === null ? "—" : fmtCompact(data.totals.impressions, lang)}
-                      </TableCell>
-                      <TableCell className="text-xs tabular-nums">
-                        {data.totals.ctr === null ? "—" : `${fmtNumber(data.totals.ctr, lang, 1)}%`}
-                      </TableCell>
-                      <TableCell className="text-xs tabular-nums">{fmtNumber(data.totals.likes, lang)}</TableCell>
-                      <TableCell className="text-xs tabular-nums">{fmtNumber(data.totals.comments, lang)}</TableCell>
-                      <TableCell className="text-xs tabular-nums">{fmtNumber(data.totals.shares, lang)}</TableCell>
-                      <TableCell className="text-xs tabular-nums">{fmtNumber(data.totals.subsNet, lang)}</TableCell>
-                    </TableRow>
-                  </tfoot>
-                </Table>
-              </CardContent>
-            </Card>
+                            </TableCell>
+                            <TableCell />
+                            <TableCell />
+                            <TableCell className="text-xs tabular-nums">{fmtNumber(totals.views, lang)}</TableCell>
+                            <TableCell />
+                            <TableCell />
+                            <TableCell className="text-xs tabular-nums">{fmtNumber(totals.hours, lang, 1)}</TableCell>
+                            <TableCell className="text-xs tabular-nums">{fmtDur(totals.avgViewSec)}</TableCell>
+                            <TableCell className="text-xs tabular-nums">
+                              {totals.avgViewPct ? `${fmtNumber(totals.avgViewPct, lang, 1)}%` : "—"}
+                            </TableCell>
+                            <TableCell className="text-xs tabular-nums">
+                              {totals.impressions === null ? "—" : fmtCompact(totals.impressions, lang)}
+                            </TableCell>
+                            <TableCell className="text-xs tabular-nums">
+                              {totals.ctr === null ? "—" : `${fmtNumber(totals.ctr, lang, 1)}%`}
+                            </TableCell>
+                            <TableCell className="text-xs tabular-nums">{fmtNumber(totals.likes, lang)}</TableCell>
+                            <TableCell className="text-xs tabular-nums">{fmtNumber(totals.comments, lang)}</TableCell>
+                            <TableCell className="text-xs tabular-nums">{fmtNumber(totals.shares, lang)}</TableCell>
+                            <TableCell className="text-xs tabular-nums">{fmtNumber(totals.subsNet, lang)}</TableCell>
+                          </TableRow>
+                        </tfoot>
+                      </Table>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
           )}
-
           <div className="space-y-1">
             <p className="text-muted-foreground text-[11px] leading-relaxed">
               {data.reach && data.reach.state === "ok"

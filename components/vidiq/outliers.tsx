@@ -6,6 +6,7 @@ import { ChevronDown, Filter, Rocket } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { SelectField } from "@/components/ui/select";
 import { SectionHeading } from "@/components/section-heading";
 import { usePrefs } from "@/components/prefs";
 import { SetupCard } from "@/components/vidiq/setup-card";
@@ -148,12 +149,6 @@ export function OutliersBoard({
 
   const total = computed.reduce((s, g) => s + g.considered, 0);
 
-  const seg = <T extends string | number>(value: T, current: T, label: string, set: (v: T) => void) => (
-    <Button key={String(value)} size="sm" variant={current === value ? "default" : "outline"} onClick={() => set(value)}>
-      {label}
-    </Button>
-  );
-
   if (!configured) {
     return (
       <div className="space-y-4">
@@ -194,27 +189,39 @@ export function OutliersBoard({
           <div className="flex items-center gap-2 text-xs font-extrabold">
             <Filter className="text-brand size-3.5" /> {t("out.filters")}
           </div>
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-muted-foreground w-16 shrink-0 text-[11px] font-semibold">{t("out.kind")}</span>
-              {seg<KindKey>("all", kind, t("out.kindAll"), setKind)}
-              {seg<KindKey>("long", kind, t("out.long"), setKind)}
-              {seg<KindKey>("short", kind, t("out.shorts"), setKind)}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-muted-foreground w-16 shrink-0 text-[11px] font-semibold">{t("out.window")}</span>
-              {WINDOWS.map((w) => seg<WindowKey>(w, window, t(WINDOW_LABEL[w]), setWindow))}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-muted-foreground w-16 shrink-0 text-[11px] font-semibold">{t("out.minLen")}</span>
-              {MINS.map((m) => seg<number>(m.sec, minSec, t(m.key as "out.minAll"), setMinSec))}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-muted-foreground w-16 shrink-0 text-[11px] font-semibold">{t("out.sort")}</span>
-              {seg<SortKey>("multiple", sort, t("out.byMultiple"), setSort)}
-              {seg<SortKey>("vph", sort, t("out.byVph"), setSort)}
-              {seg<SortKey>("views", sort, t("out.byViews"), setSort)}
-            </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <SelectField
+              label={t("out.kind")}
+              value={kind}
+              onChange={(v) => setKind(v as KindKey)}
+              options={[
+                { value: "all", label: t("out.kindAll") },
+                { value: "long", label: t("out.long") },
+                { value: "short", label: t("out.shorts") },
+              ]}
+            />
+            <SelectField
+              label={t("out.window")}
+              value={String(window)}
+              onChange={(v) => setWindow(Number(v) as WindowKey)}
+              options={WINDOWS.map((w) => ({ value: String(w), label: t(WINDOW_LABEL[w]) }))}
+            />
+            <SelectField
+              label={t("out.minLen")}
+              value={String(minSec)}
+              onChange={(v) => setMinSec(Number(v))}
+              options={MINS.map((m) => ({ value: String(m.sec), label: t(m.key as "out.minAll") }))}
+            />
+            <SelectField
+              label={t("out.sort")}
+              value={sort}
+              onChange={(v) => setSort(v as SortKey)}
+              options={[
+                { value: "multiple", label: t("out.byMultiple") },
+                { value: "vph", label: t("out.byVph") },
+                { value: "views", label: t("out.byViews") },
+              ]}
+            />
           </div>
           <p className="text-muted-foreground border-t border-border/60 pt-2 text-[11px] leading-relaxed">
             {t("out.uploadsNote", { n: perChannel })} {t("out.quota")}
