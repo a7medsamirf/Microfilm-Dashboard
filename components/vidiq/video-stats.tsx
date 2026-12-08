@@ -12,7 +12,7 @@ import { usePrefs } from "@/components/prefs";
 import { SetupCard } from "@/components/vidiq/setup-card";
 import { VideoThumb } from "@/components/vidiq/score";
 import { videoStatsTexts } from "@/components/vidiq/video-stats-texts";
-import { fmtCompact, fmtNumber, fmtShortDate } from "@/lib/format";
+import { fmtCompact, fmtMultiplier, fmtNumber, fmtShortDate } from "@/lib/format";
 import type { VideoStatRow, VideoStatsData } from "@/lib/video-table";
 
 type SortKey =
@@ -98,6 +98,24 @@ export function VideoStats() {
       return (av - bv) * sort.dir;
     });
   }, [data, query, sort]);
+
+  // How each video stands against the channel and against the last 10 uploads.
+  const ratios = useMemo(() => {
+    const map = new Map<string, { channel: number | null; recent: number | null }>();
+    if (!data || data.rows.length === 0) return map;
+    const avg = data.rows.reduce((s, r) => s + r.views, 0) / data.rows.length;
+    // Newest first, then leave the video itself out of its own baseline.
+    const byDate = [...data.rows].sort((a, b) => (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""));
+    for (const r of data.rows) {
+      const peers = byDate.filter((x) => x.id !== r.id).slice(0, 10);
+      const recentAvg = peers.length >= 3 ? peers.reduce((s, x) => s + x.views, 0) / peers.length : 0;
+      map.set(r.id, {
+        channel: avg > 0 ? r.views / avg : null,
+        recent: recentAvg > 0 ? r.views / recentAvg : null,
+      });
+    }
+    return map;
+  }, [data]);
 
   // Arabic counts 3-10 with "أيام" and 11+ with "يوم".
   const daysWord = (n: number) => (lang === "ar" ? (n >= 3 && n <= 10 ? `${n} أيام` : `${n} يوم`) : `${n} days`);
@@ -229,6 +247,12 @@ export function VideoStats() {
                       {head("publishedAt", x.colDate)}
                       {head("durationSec", x.colLen)}
                       {head("views", x.colViews)}
+                      <TableHead className="whitespace-nowrap" title={x.cmpHint}>
+                        {x.colVsChannel}
+                      </TableHead>
+                      <TableHead className="whitespace-nowrap" title={x.cmpHintLast}>
+                        {x.colVsLast10}
+                      </TableHead>
                       {head("hours", x.colHours)}
                       {head("avgViewSec", x.colAvg)}
                       {head("avgViewPct", x.colPct)}
@@ -254,6 +278,28 @@ export function VideoStats() {
                         </TableCell>
                         <TableCell className="text-xs tabular-nums">{fmtDur(r.durationSec)}</TableCell>
                         <TableCell className="text-xs font-bold tabular-nums">{fmtNumber(r.views, lang)}</TableCell>
+                        <TableCell className="text-xs tabular-nums">
+                          {(() => {
+                            const ratio = ratios.get(r.id)?.channel;
+                            if (ratio === null || ratio === undefined) return "—";
+                            return (
+                              <span className={ratio >= 1 ? "text-success font-bold" : "text-muted-foreground"}>
+                                {fmtMultiplier(ratio, lang)}
+                              </span>
+                            );
+                          })()}
+                        </TableCell>
+                        <TableCell className="text-xs tabular-nums">
+                          {(() => {
+                            const ratio = ratios.get(r.id)?.recent;
+                            if (ratio === null || ratio === undefined) return "—";
+                            return (
+                              <span className={ratio >= 1 ? "text-success font-bold" : "text-muted-foreground"}>
+                                {fmtMultiplier(ratio, lang)}
+                              </span>
+                            );
+                          })()}
+                        </TableCell>
                         <TableCell className="text-xs tabular-nums">{fmtNumber(r.hours, lang, 1)}</TableCell>
                         <TableCell className="text-xs tabular-nums">{fmtDur(r.avgViewSec)}</TableCell>
                         <TableCell className="text-xs tabular-nums">{r.avgViewPct ? `${fmtNumber(r.avgViewPct, lang, 1)}%` : "—"}</TableCell>
@@ -277,6 +323,8 @@ export function VideoStats() {
                       <TableCell />
                       <TableCell />
                       <TableCell className="text-xs tabular-nums">{fmtNumber(data.totals.views, lang)}</TableCell>
+                      <TableCell />
+                      <TableCell />
                       <TableCell className="text-xs tabular-nums">{fmtNumber(data.totals.hours, lang, 1)}</TableCell>
                       <TableCell className="text-xs tabular-nums">{fmtDur(data.totals.avgViewSec)}</TableCell>
                       <TableCell className="text-xs tabular-nums">

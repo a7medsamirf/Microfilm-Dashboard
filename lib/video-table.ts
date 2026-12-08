@@ -33,6 +33,8 @@ export interface VideoStatRow {
   subsGained: number;
   subsLost: number;
   subsNet: number;
+  /** Lifetime views from the Data API, for context next to the period number. */
+  lifetimeViews: number | null;
   /** Null when the video is outside the reach report's rows. */
   impressions: number | null;
   /** Percent: 4.6 means 4.6%. Null when impressions are unknown. */
@@ -118,23 +120,29 @@ async function query(token: string, params: Record<string, string>): Promise<Rec
 async function metaFor(
   token: string,
   ids: string[],
-): Promise<Map<string, { title: string; publishedAt: string | null; durationSec: number }>> {
-  const map = new Map<string, { title: string; publishedAt: string | null; durationSec: number }>();
+): Promise<Map<string, { title: string; publishedAt: string | null; durationSec: number; lifetimeViews: number | null }>> {
+  const map = new Map<string, { title: string; publishedAt: string | null; durationSec: number; lifetimeViews: number | null }>();
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
     const res = await fetch(
-      `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&id=${chunk.join(",")}`,
+      `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${chunk.join(",")}`,
       { headers: { authorization: `Bearer ${token}` }, cache: "no-store" },
     );
     if (!res.ok) continue;
     const json = (await res.json().catch(() => ({}))) as {
-      items?: { id: string; snippet?: { title?: string; publishedAt?: string }; contentDetails?: { duration?: string } }[];
+      items?: {
+        id: string;
+        snippet?: { title?: string; publishedAt?: string };
+        contentDetails?: { duration?: string };
+        statistics?: { viewCount?: string };
+      }[];
     };
     for (const item of json.items ?? []) {
       map.set(item.id, {
         title: item.snippet?.title ?? item.id,
         publishedAt: item.snippet?.publishedAt ?? null,
         durationSec: parseDuration(item.contentDetails?.duration ?? ""),
+        lifetimeViews: item.statistics?.viewCount ? Number(item.statistics.viewCount) : null,
       });
     }
   }
@@ -182,7 +190,7 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
     raw.map((r) => String(r.video)),
   ).catch((e: unknown) => {
     warnings.push(`titles: ${e instanceof Error ? e.message : String(e)}`);
-    return new Map<string, { title: string; publishedAt: string | null; durationSec: number }>();
+    return new Map<string, { title: string; publishedAt: string | null; durationSec: number; lifetimeViews: number | null }>();
   });
 
   const reach = await loadReach(token).catch((e: unknown) => {
@@ -212,6 +220,7 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
       subsGained: gained,
       subsLost: lost,
       subsNet: gained - lost,
+      lifetimeViews: m?.lifetimeViews ?? null,
       impressions: hit ? hit.impressions : null,
       ctr: hit ? hit.ctr : null,
     };
@@ -239,6 +248,7 @@ export async function loadVideoStats(token: string, days: number): Promise<Video
         subsGained: 0,
         subsLost: 0,
         subsNet: 0,
+        lifetimeViews: u.views ?? null,
         impressions: hit?.impressions ?? null,
         ctr: hit?.ctr ?? null,
       });
@@ -327,6 +337,7 @@ export function mockVideoStats(days: number): VideoStatsData {
       subsGained: Math.round(views * (0.012 + r() * 0.01)),
       subsLost: Math.round(r() * 3),
       subsNet: 0,
+      lifetimeViews: Math.round(views * (1.4 + r())),
       impressions,
       ctr: Math.round((3 + r() * 5) * 100) / 100,
     };
@@ -400,6 +411,7 @@ const emptyRow = (id: string): VideoStatRow => ({
   subsGained: 0,
   subsLost: 0,
   subsNet: 0,
+  lifetimeViews: null,
   impressions: null,
   ctr: null,
 });
@@ -451,6 +463,7 @@ export async function loadOneVideo(token: string, days: number, videoId: string)
         subsGained: num(raw.subscribersGained),
         subsLost: num(raw.subscribersLost),
         subsNet: num(raw.subscribersGained) - num(raw.subscribersLost),
+        lifetimeViews: m?.lifetimeViews ?? null,
         impressions: hit ? hit.impressions : null,
         ctr: hit ? hit.ctr : null,
       }

@@ -9,6 +9,10 @@ import { Topics } from "@/components/topics";
 import { Videos } from "@/components/videos";
 import { Competitors } from "@/components/competitors";
 import { Audience } from "@/components/audience";
+import { ActionsToday } from "@/components/vidiq/actions-today";
+import { First30 } from "@/components/vidiq/first30";
+import { ContentSplit } from "@/components/vidiq/content-split";
+import { PublishInsight } from "@/components/vidiq/publish-insight";
 import type { AudienceData } from "@/lib/audience";
 import { Footer } from "@/components/footer";
 import { SectionHeading } from "@/components/section-heading";
@@ -104,6 +108,8 @@ export function DashboardShell({
       <Hero data={data} lang={lang} t={t} />
       <KpiGrid data={data} lang={lang} t={t} />
 
+      <ActionsToday />
+
       <section className="space-y-3">
         <SectionHeading id="money" icon={Target} title={t("money.title")} subtitle={t("money.subtitle")} />
         <Monetization data={data} lang={lang} t={t} />
@@ -131,6 +137,10 @@ export function DashboardShell({
         <SectionHeading id="videos" icon={PlayCircle} title={t("videos.title")} subtitle={t("videos.subtitle")} />
         <Videos data={data} lang={lang} t={t} dark={dark} rtl={rtl} />
       </section>
+
+      <First30 />
+      <ContentSplit />
+      <PublishInsight />
 
       {data.competitors.length > 0 ? (
       <section className="space-y-3">

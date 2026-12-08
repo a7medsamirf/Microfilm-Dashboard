@@ -491,6 +491,18 @@ async function retentionFor(
   return { videoId, points, drops: computeDrops(points, durationSec), avgPct, durationSec };
 }
 
+/** Retention only, for callers that already hold the duration and the average percentage. */
+export async function getRetention(
+  token: string,
+  videoId: string,
+  durationSec: number,
+  avgPct: number | null,
+  days = INSIGHT_DAYS,
+): Promise<RetentionData | null> {
+  const win = windowOf(days);
+  return retentionFor(token, videoId, win, durationSec, avgPct).catch(() => null);
+}
+
 /** Everything the video picker shows: meta, retention, search terms, related videos. */
 export async function getVideoInsight(token: string, videoId: string, days = INSIGHT_DAYS): Promise<VideoInsight> {
   const win = windowOf(days);
