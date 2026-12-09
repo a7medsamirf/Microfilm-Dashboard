@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ExternalLink, Flame, Globe2, LineChart, PlayCircle, Target, Trophy } from "lucide-react";
+import { Flame, Globe2, LineChart, PlayCircle, Target, Trophy } from "lucide-react";
 import { Hero } from "@/components/hero";
 import { KpiGrid } from "@/components/kpi-grid";
 import { Monetization } from "@/components/monetization";
@@ -16,63 +16,53 @@ import { PublishInsight } from "@/components/vidiq/publish-insight";
 import { First48Alert } from "@/components/vidiq/first48-alert";
 import type { First48Report } from "@/lib/first48";
 import type { AudienceData } from "@/lib/audience";
+import type { TopicsStatus } from "@/lib/home-data";
 import { Footer } from "@/components/footer";
 import { SectionHeading } from "@/components/section-heading";
 import { Badge } from "@/components/ui/badge";
 import { usePrefs } from "@/components/prefs";
 import { cn } from "@/lib/utils";
 import { fmtDate } from "@/lib/format";
-import type { DashboardData } from "@/lib/parse";
+import type { Translate } from "@/lib/i18n";
+import type { DashboardData } from "@/lib/types";
+
+/** The line under «مواضيع النهارده»: where the list came from, or why there is none. */
+function topicsNote(status: TopicsStatus, t: Translate): string {
+  if (status.kind === "api") {
+    const base = t("topics.fromTrending", { n: status.videos });
+    return status.detail ? `${base} ${t("topics.partial", { detail: status.detail })}` : base;
+  }
+  if (status.kind === "no_key") return t("topics.noKey");
+  if (status.kind === "error") return t("topics.apiError", { detail: status.detail ?? "" });
+  return t("topics.apiEmpty");
+}
 
 export function DashboardShell({
   data,
   audience,
-  sheetUrl,
-  kind = "sheet",
   channel = null,
-  note = null,
   first48 = null,
+  topics,
 }: {
   data: DashboardData;
   audience: AudienceData;
-  sheetUrl: string;
-  /** Where the numbers came from: the active channel's Analytics, or the Sheet. */
-  kind?: "analytics" | "sheet";
   channel?: { id: string; title: string } | null;
-  note?: string | null;
   /** Fresh uploads against the channel's own median pace, when it could be read. */
   first48?: First48Report | null;
+  /** Where «مواضيع النهارده» came from on this render. */
+  topics: TopicsStatus;
 }) {
   const { lang, dark, t } = usePrefs();
   const rtl = lang === "ar";
-  const source = data.meta.source;
-  const sourceLabel =
-    kind === "analytics"
-      ? t("source.analytics")
-      : source === "live"
-        ? t("source.live")
-        : source === "mixed"
-          ? t("source.mixed")
-          : t("source.snapshot");
+  const live = data.meta.source === "analytics";
+  const sourceLabel = live ? t("source.analytics") : t("source.none");
   const channelName = channel ? channel.title || channel.id : "";
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <Badge
-          variant={kind === "analytics" || source === "live" ? "success" : source === "mixed" ? "warning" : "outline"}
-          className="gap-1.5"
-        >
-          <span
-            className={cn(
-              "size-1.5 rounded-full",
-              kind === "analytics" || source === "live"
-                ? "bg-success"
-                : source === "mixed"
-                  ? "bg-warning"
-                  : "bg-muted-foreground",
-            )}
-          />
+        <Badge variant={live ? "success" : "outline"} className="gap-1.5">
+          <span className={cn("size-1.5 rounded-full", live ? "bg-success" : "bg-muted-foreground")} />
           {sourceLabel}
         </Badge>
         <p className="text-muted-foreground text-[11px] sm:text-xs">
@@ -86,29 +76,11 @@ export function DashboardShell({
             </span>
           </p>
         ) : null}
-        {kind === "sheet" ? (
-          <a
-            href={sheetUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[11px] transition-colors sm:text-xs"
-          >
-            <ExternalLink className="size-3" />
-            {t("header.openSheet")}
-          </a>
-        ) : null}
       </div>
 
-      {note ? (
-        <p className="text-muted-foreground bg-muted/60 rounded-xl px-3 py-2 text-[11px] leading-relaxed">{note}</p>
-      ) : null}
-
-      {kind === "sheet" && data.meta.source !== "live" ? (
-        <div className="flex items-start gap-2 rounded-2xl border border-warning/30 bg-warning/10 p-3 text-[11px] leading-relaxed text-warning">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          <span>{t(data.meta.source === "mixed" ? "banner.mixed" : "banner.snapshot")}</span>
-        </div>
-      ) : null}
+      <p className="text-muted-foreground bg-muted/60 rounded-xl px-3 py-2 text-[11px] leading-relaxed">
+        {t("home.note")}
+      </p>
 
       {first48 && first48.baseline > 0 ? <First48Alert report={first48} /> : null}
 
@@ -132,13 +104,13 @@ export function DashboardShell({
         <Audience audience={audience} lang={lang} t={t} />
       </section>
 
-      {data.topics.length > 0 ? (
       <section className="space-y-3">
         <SectionHeading id="topics" icon={Flame} title={t("topics.title")} subtitle={t("topics.subtitle")} />
-        <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px]">{t("topics.note")}</p>
+        <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] leading-relaxed">
+          {topicsNote(topics, t)}
+        </p>
         <Topics data={data} lang={lang} t={t} />
       </section>
-      ) : null}
 
       <section className="space-y-3">
         <SectionHeading id="videos" icon={PlayCircle} title={t("videos.title")} subtitle={t("videos.subtitle")} />
@@ -149,14 +121,15 @@ export function DashboardShell({
       <ContentSplit />
       <PublishInsight />
 
-      {data.competitors.length > 0 ? (
       <section className="space-y-3">
         <SectionHeading id="competitors" icon={Trophy} title={t("comp.title")} subtitle={t("comp.subtitle")} />
+        <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] leading-relaxed">
+          {t("comp.fromTracked")}
+        </p>
         <Competitors data={data} lang={lang} t={t} />
       </section>
-      ) : null}
 
-      <Footer data={data} lang={lang} t={t} sheetUrl={sheetUrl} kind={kind} />
+      <Footer data={data} lang={lang} t={t} />
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { fmtDelta, fmtHours, fmtNumber } from "@/lib/format";
 import { deltaOf, series } from "@/lib/derive";
 import type { Dict, Lang, Translate } from "@/lib/i18n";
-import type { DashboardData, LogRow } from "@/lib/parse";
+import type { DashboardData, LogRow } from "@/lib/types";
 
 type MetricKey = keyof Omit<LogRow, "date" | "dateISO">;
 

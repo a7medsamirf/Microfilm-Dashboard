@@ -10,7 +10,7 @@ import { LineChart as LineChartCanvas } from "@/components/charts/chart";
 import { fmtDelta, fmtHours, fmtNumber, fmtShortDate } from "@/lib/format";
 import { series } from "@/lib/derive";
 import type { Dict, Lang, Translate } from "@/lib/i18n";
-import type { DashboardData, LogRow } from "@/lib/parse";
+import type { DashboardData, LogRow } from "@/lib/types";
 
 type MetricKey = keyof Omit<LogRow, "date" | "dateISO">;
 

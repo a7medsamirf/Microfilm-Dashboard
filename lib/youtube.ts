@@ -428,44 +428,43 @@ export async function getChannelStats(fresh = false): Promise<YtChannel | null> 
   return list[0] ?? null;
 }
 
-/** Competitor channels from env (comma-separated ids), live stats. */
-export async function getCompetitorChannels(): Promise<YtChannel[]> {
-  if (USE_MOCK) return mock.channels.filter((c) => c.id !== mock.CHANNEL_ID);
-  const ids = (process.env.YOUTUBE_COMPETITOR_IDS || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return getChannels(ids, 3600);
-}
-
-/** Latest video of each competitor channel (one search per channel, cached 6h). */
-export async function getCompetitorLatest(): Promise<Array<{ channel: YtChannel; video: YtVideo | null }>> {
-  if (USE_MOCK) return mock.competitorLatest;
-  const channels = await getCompetitorChannels();
-  const out: Array<{ channel: YtChannel; video: YtVideo | null }> = [];
-  for (const channel of channels) {
-    const data = await yt<{ items?: Array<{ id?: { videoId?: string } }> }>(
-      "search",
-      { part: "snippet", channelId: channel.id, type: "video", order: "date", maxResults: "1" },
-      21600,
-    );
-    const id = data?.items?.[0]?.id?.videoId;
-    const video = id ? (await getVideos([id], 21600))[0] ?? null : null;
-    out.push({ channel, video });
-  }
-  return out;
-}
-
 /** Niche seed queries for the Arabic film-recap space. */
 export const NICHE_SEEDS = ["ملخص فيلم", "شرح نهاية فيلم", "ملخص فيلم رعب", "قصة فيلم"];
 
-/** Recent (7d) high-view videos per seed query — the base for ideas and alerts. */
-export async function getTrendingNiche(revalidate = 21600): Promise<TrendingBundle[]> {
-  if (USE_MOCK) return mock.trending;
-  const bundles: TrendingBundle[] = [];
-  for (const query of NICHE_SEEDS) {
-    const videos = await searchVideos(query, { days: 14, order: "viewCount", max: 8, revalidate });
-    bundles.push({ query, videos });
+/**
+ * Recent (14d) high-view videos per seed query — the base for the home page's topics
+ * and for alerts. The failure is kept, not swallowed: the home page has to say when
+ * YouTube could not answer instead of showing yesterday's list.
+ */
+export async function getTrendingNicheDetailed(
+  revalidate = 21600,
+): Promise<{ bundles: TrendingBundle[]; error: YtError | null }> {
+  if (USE_MOCK) {
+    if (mock.FORCED_QUOTA) {
+      markQuotaExhausted();
+      return {
+        bundles: [],
+        error: {
+          code: "quota",
+          status: 403,
+          reason: "quotaExceeded",
+          message: "The request cannot be completed because you have exceeded your quota.",
+        },
+      };
+    }
+    return { bundles: mock.trending, error: null };
   }
-  return bundles;
+  const bundles: TrendingBundle[] = [];
+  let error: YtError | null = null;
+  for (const query of NICHE_SEEDS) {
+    const result = await searchVideosDetailed(query, { days: 14, order: "viewCount", max: 8, revalidate });
+    if (result.error && !error) error = result.error;
+    bundles.push({ query, videos: result.videos });
+  }
+  return { bundles, error };
+}
+
+/** The same search without the failure, for pages that only need the list. */
+export async function getTrendingNiche(revalidate = 21600): Promise<TrendingBundle[]> {
+  return (await getTrendingNicheDetailed(revalidate)).bundles;
 }

@@ -3,14 +3,22 @@
 import { BarChart3, Info, PlayCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { usePrefs } from "@/components/prefs";
-import type { HomeChannel } from "@/lib/home-data";
+import type { HomeChannel, HomeEmptyReason } from "@/lib/home-data";
 
 /**
- * A channel with nothing in Analytics yet. It says so plainly instead of borrowing the
- * numbers of the Sheet's channel, which belong to a different channel.
+ * Nothing to show for this channel. It says why: a missing Google session is not the
+ * same thing as a channel with no numbers yet, and neither borrows another channel's
+ * data.
  */
-export function NewChannel({ channel }: { channel: HomeChannel | null }) {
+export function NewChannel({
+  channel,
+  reason = "no_data",
+}: {
+  channel: HomeChannel | null;
+  reason?: HomeEmptyReason;
+}) {
   const { t } = usePrefs();
+  const needsSignIn = reason === "no_token" || reason === "no_channel";
   const name = channel?.title || channel?.id || "";
   return (
     <div className="space-y-4">
@@ -20,10 +28,10 @@ export function NewChannel({ channel }: { channel: HomeChannel | null }) {
             <span className="bg-brand/10 text-brand grid size-9 place-items-center rounded-xl">
               <BarChart3 className="size-4" />
             </span>
-            {t("new.title")}
+            {t(needsSignIn ? "new.title.login" : "new.title")}
           </div>
           <p className="text-muted-foreground text-xs leading-relaxed">
-            {t("new.body")}
+            {t(needsSignIn ? "new.body.login" : "new.body")}
             {name ? (
               <span className="text-foreground font-semibold" dir="auto">
                 {" "}

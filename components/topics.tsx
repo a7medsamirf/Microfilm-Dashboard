@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { formatLabel } from "@/lib/labels";
 import type { Lang, Translate } from "@/lib/i18n";
-import type { DashboardData, DemandLevel } from "@/lib/parse";
+import type { DashboardData, DemandLevel } from "@/lib/types";
 
 const DEMAND_STYLE: Record<DemandLevel, { className: string; key: "topics.vh" | "topics.h" | "topics.m" | "topics.s" | "topics.l" | "topics.u" }> = {
   very_high: { className: "bg-danger/12 text-danger border-danger/20", key: "topics.vh" },

@@ -10,6 +10,7 @@ import { ACCOUNTS_COOKIE, MAX_ACCOUNTS, activeChannel, unsealVault } from "@/lib
 import { cacheStatus } from "./keyword-cache";
 import { getSession, googleConfig, maskEmail, maskedOwners, redirectUri, refreshTokenFor, studioMock } from "@/lib/google-auth";
 import { getOwnChannel } from "@/lib/youtube";
+import { readTracked } from "@/lib/competitors";
 
 const env = (name: string) => (process.env[name] || "").trim();
 
@@ -41,7 +42,6 @@ export interface SettingsState {
     redirectUriFromEnv: boolean;
     ready: boolean;
   };
-  sheet: { pubIdPresent: boolean };
   /** Every Google account added in this browser, with the channels it can read. */
   accounts: {
     list: Array<{ email: string; name: string | null; brand: boolean; channels: Array<{ id: string; title: string }> }>;
@@ -94,7 +94,7 @@ export async function getSettingsState(): Promise<SettingsState> {
   const own = await getOwnChannel().catch(() => null);
   const channelId = own?.id ?? null;
   const handle = own?.handle || env("YOUTUBE_CHANNEL_HANDLE") || null;
-  const competitors = env("YOUTUBE_COMPETITOR_IDS").split(",").map((s) => s.trim()).filter(Boolean);
+  const { channels: tracked } = await readTracked();
   const mock = studioMock();
 
   const missingRequired = [
@@ -118,7 +118,7 @@ export async function getSettingsState(): Promise<SettingsState> {
       channelHandle: handle || null,
       channelTitle: own?.title || null,
       channelSource: own?.source ?? null,
-      competitorCount: competitors.length,
+      competitorCount: tracked.length,
       ready: mock || !!key,
     },
     google: {
@@ -134,7 +134,6 @@ export async function getSettingsState(): Promise<SettingsState> {
       redirectUriFromEnv: !!env("GOOGLE_REDIRECT_URI"),
       ready: cfg.ready,
     },
-    sheet: { pubIdPresent: !!env("SHEET_PUB_ID") },
     accounts: {
       list: vault.accounts.map((a) => ({
         email: a.email,

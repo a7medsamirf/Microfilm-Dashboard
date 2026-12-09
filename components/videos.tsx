@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { BarChart, DoughnutChart } from "@/components/charts/chart";
 import { fmtNumber, fmtPercent } from "@/lib/format";
 import type { Lang, Translate } from "@/lib/i18n";
-import type { DashboardData } from "@/lib/parse";
+import type { DashboardData } from "@/lib/types";
 
 const SHORTS_COLOR = "#6366f1";
 const LONG_COLOR = "#f59e0b";

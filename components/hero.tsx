@@ -5,7 +5,7 @@ import { ProgressRing } from "@/components/progress-ring";
 import { fmtHours, fmtMultiplier, fmtNumber, fmtPercent } from "@/lib/format";
 import { FULL_HOURS, FULL_SUBS, hoursTarget, paceHours } from "@/lib/derive";
 import type { Lang, Translate } from "@/lib/i18n";
-import type { DashboardData } from "@/lib/parse";
+import type { DashboardData } from "@/lib/types";
 
 export function Hero({ data, lang, t }: { data: DashboardData; lang: Lang; t: Translate }) {
   const subs = data.metrics.subscribers;
@@ -74,7 +74,7 @@ export function Hero({ data, lang, t }: { data: DashboardData; lang: Lang; t: Tr
           <ProgressRing value={hoursProgress * 100} size={140} stroke={12}>
             <span className="num text-2xl font-extrabold">{fmtPercent(hoursProgress, lang)}</span>
             <span className="text-muted-foreground text-[10px] font-semibold">
-              {t(hours.estimated ? "hero.estimate" : "hero.fromSheet")}
+              {t(hours.estimated ? "hero.estimate" : "hero.fromAnalytics")}
             </span>
           </ProgressRing>
           <div className="text-center md:max-w-[9rem]">

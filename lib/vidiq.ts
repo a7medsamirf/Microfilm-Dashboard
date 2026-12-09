@@ -6,7 +6,7 @@
  */
 
 import type { TrendingBundle, YtChannel, YtVideo } from "./youtube";
-import type { DashboardData, TopicRow } from "./parse";
+import type { DashboardData, TopicRow } from "./types";
 
 /* ------------------------------------------------------------- helpers */
 

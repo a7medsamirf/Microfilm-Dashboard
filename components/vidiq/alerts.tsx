@@ -24,11 +24,9 @@ export interface AlertItem {
 export function AlertsBoard({
   configured,
   alerts,
-  topicsCount,
 }: {
   configured: boolean;
   alerts: AlertItem[];
-  topicsCount: number;
 }) {
   const { lang, t } = usePrefs();
   return (
@@ -36,11 +34,6 @@ export function AlertsBoard({
       <SectionHeading icon={Siren} title={t("alerts.title")} subtitle={t("alerts.subtitle")} />
       <HonestNote textKey="alerts.honest" />
       {!configured ? <SetupCard /> : null}
-      {!configured && topicsCount > 0 ? (
-        <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] leading-relaxed">
-          {t("out.fromSheet")}
-        </p>
-      ) : null}
       {configured && alerts.length === 0 ? (
         <p className="text-muted-foreground py-8 text-center text-xs">{t("alerts.empty")}</p>
       ) : null}

@@ -24,6 +24,17 @@ export function Audience({ audience, lang, t }: { audience: AudienceData; lang: 
     { icon: UserPlus, rows: by("viewer") },
   ].flatMap((g) => g.rows.map((r) => ({ ...r, icon: g.icon })));
 
+  if (audience.rows.length === 0) {
+    return (
+      <Card className="rise">
+        <CardContent className="flex items-start gap-2 p-4">
+          <Globe2 className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+          <p className="text-muted-foreground text-[11px] leading-relaxed">{t("aud.none")}</p>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="rise">
@@ -75,7 +86,7 @@ export function Audience({ audience, lang, t }: { audience: AudienceData; lang: 
             ))}
           </div>
           <p className="text-muted-foreground text-[10px]">
-            {t(audience.source === "api" ? "aud.fromApi" : audience.source === "sheet" ? "aud.fromSheet" : "aud.baseline")}
+            {t(audience.source === "api" ? "aud.fromApi" : "aud.none")}
           </p>
         </CardContent>
       </Card>

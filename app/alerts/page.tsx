@@ -1,14 +1,11 @@
 import { AlertsBoard, type AlertItem } from "@/components/vidiq/alerts";
 import { ageDays, viewsPerDay } from "@/lib/vidiq";
 import { getTrendingNiche, ytConfigured } from "@/lib/youtube";
-import { getDashboardData } from "@/lib/sheets";
 
 export default async function AlertsPage() {
   const configured = ytConfigured();
-  if (!configured) {
-    const data = await getDashboardData();
-    return <AlertsBoard configured={false} alerts={[]} topicsCount={data.topics.length} />;
-  }
+  if (!configured) return <AlertsBoard configured={false} alerts={[]} />;
+
   const trending = await getTrendingNiche();
   const seen = new Set<string>();
   const alerts: AlertItem[] = [];
@@ -32,5 +29,5 @@ export default async function AlertsPage() {
     }
   }
   alerts.sort((a, b) => b.viewsPerDay - a.viewsPerDay);
-  return <AlertsBoard configured alerts={alerts.slice(0, 20)} topicsCount={0} />;
+  return <AlertsBoard configured alerts={alerts.slice(0, 20)} />;
 }

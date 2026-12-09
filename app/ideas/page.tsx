@@ -1,21 +1,15 @@
 import { IdeasBoard } from "@/components/vidiq/ideas";
 import { getTrendingNiche, ytConfigured } from "@/lib/youtube";
-import { ideasFromTopics, ideasFromTrending, type IdeaCard } from "@/lib/vidiq";
-import { getDashboardData } from "@/lib/sheets";
+import { ideasFromTrending, type IdeaCard } from "@/lib/vidiq";
 
+/**
+ * The ideas page runs on the trending search only. There is no stored list behind it:
+ * when YouTube cannot answer, the page shows the setup card and says it has nothing.
+ */
 export default async function IdeasPage() {
   const configured = ytConfigured();
-  let ideas: IdeaCard[] = [];
-  let source: "api" | "sheet" = "sheet";
-  if (configured) {
-    const trending = await getTrendingNiche();
-    ideas = ideasFromTrending(trending);
-    source = ideas.length ? "api" : "sheet";
-  }
-  if (ideas.length === 0) {
-    const data = await getDashboardData();
-    ideas = ideasFromTopics(data.topics);
-    source = "sheet";
-  }
+  const trending = configured ? await getTrendingNiche() : [];
+  const ideas: IdeaCard[] = configured ? ideasFromTrending(trending) : [];
+  const source: "api" | "empty" | "none" = ideas.length ? "api" : configured ? "empty" : "none";
   return <IdeasBoard ideas={ideas} source={source} configured={configured} />;
 }

@@ -22,7 +22,7 @@ export interface OutlierGroup {
   videos: OutlierVideo[];
 }
 
-export interface SheetOutlier {
+export interface AnalyticsOutlier {
   title: string;
   views: number;
   kind: "short" | "long" | "other";
@@ -114,13 +114,13 @@ function Row({
 export function OutliersBoard({
   configured,
   groups,
-  sheetRows,
+  analyticsRows,
   mock,
   perChannel,
 }: {
   configured: boolean;
   groups: OutlierGroup[];
-  sheetRows: { rows: SheetOutlier[]; median: number } | null;
+  analyticsRows: { rows: AnalyticsOutlier[]; median: number } | null;
   mock: boolean;
   perChannel: number;
 }) {
@@ -154,13 +154,13 @@ export function OutliersBoard({
       <div className="space-y-4">
         <SectionHeading icon={Rocket} title={t("out.title")} subtitle={t("out.subtitle")} />
         <SetupCard />
-        {sheetRows ? (
+        {analyticsRows ? (
           <Card>
             <CardContent className="space-y-2 p-4">
-              <p className="text-muted-foreground text-xs">{t("out.fromSheet")}</p>
-              <p className="text-xs font-semibold">{t("out.medianNote", { n: fmtNumber(sheetRows.median, lang) })}</p>
+              <p className="text-muted-foreground text-xs">{t("out.fromAnalytics")}</p>
+              <p className="text-xs font-semibold">{t("out.medianNote", { n: fmtNumber(analyticsRows.median, lang) })}</p>
               <ul className="divide-y divide-border/60">
-                {sheetRows.rows.slice(0, 12).map((r) => (
+                {analyticsRows.rows.slice(0, 12).map((r) => (
                   <li key={r.title} className="flex items-center justify-between gap-3 py-2 text-xs">
                     <span className="min-w-0 truncate font-semibold">{r.title}</span>
                     <span className="text-muted-foreground shrink-0 tabular-nums">

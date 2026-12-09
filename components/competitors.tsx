@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { fmtCompact, fmtMultiplier } from "@/lib/format";
 import type { Lang, Translate } from "@/lib/i18n";
-import type { DashboardData } from "@/lib/parse";
+import type { DashboardData } from "@/lib/types";
 
 export function Competitors({ data, lang, t }: { data: DashboardData; lang: Lang; t: Translate }) {
   const rows = data.competitors;

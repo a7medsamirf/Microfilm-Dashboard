@@ -1,7 +1,8 @@
-import { OutliersBoard, type OutlierGroup, type SheetOutlier } from "@/components/vidiq/outliers";
+import { OutliersBoard, type OutlierGroup, type AnalyticsOutlier } from "@/components/vidiq/outliers";
 import type { OutlierVideo } from "@/lib/vidiq";
-import { getChannelUploads, getCompetitorChannels, resolveChannelId, ytConfigured, ytMocked } from "@/lib/youtube";
-import { getDashboardData } from "@/lib/sheets";
+import { getChannelUploads, resolveChannelId, ytConfigured, ytMocked } from "@/lib/youtube";
+import { readTracked } from "@/lib/competitors";
+import { getDashboard } from "@/lib/home-data";
 
 /** Uploads read per channel. 60 costs 2 playlist pages + 2 videos.list pages (~4 quota units). */
 const PER_CHANNEL = 60;
@@ -29,22 +30,23 @@ export default async function OutliersPage() {
 
   if (configured) {
     const ownId = await resolveChannelId();
-    const competitors = await getCompetitorChannels();
+    const { channels: tracked } = await readTracked();
     const channels = [
       ...(ownId ? [{ id: ownId, title: "", own: true }] : []),
-      ...competitors.map((c) => ({ id: c.id, title: c.title, own: false })),
+      ...tracked.map((c) => ({ id: c.id, title: c.title, own: false })),
     ];
     const lists = await Promise.all(channels.map((c) => getChannelUploads(c.id, PER_CHANNEL)));
     const groups: OutlierGroup[] = channels
       .map((c, i) => ({ id: c.id, title: c.title, own: c.own, videos: lists[i].map(lean) }))
       .filter((g) => g.videos.length > 0);
-    return <OutliersBoard configured groups={groups} sheetRows={null} mock={ytMocked()} perChannel={PER_CHANNEL} />;
+    return <OutliersBoard configured groups={groups} analyticsRows={null} mock={ytMocked()} perChannel={PER_CHANNEL} />;
   }
 
-  const data = await getDashboardData();
+  // No YouTube key: the top videos Analytics returned for the selected channel.
+  const data = await getDashboard();
   const views = data.videos.map((v) => v.views).filter((n): n is number => n !== null && n > 0);
   const median = views.length ? [...views].sort((a, b) => a - b)[Math.floor(views.length / 2)] : 0;
-  const sheetRows: SheetOutlier[] = data.videos
+  const analyticsRows: AnalyticsOutlier[] = data.videos
     .filter((v) => v.views !== null)
     .map((v) => ({
       title: v.title,
@@ -54,6 +56,12 @@ export default async function OutliersPage() {
     }))
     .sort((a, b) => b.multiple - a.multiple);
   return (
-    <OutliersBoard configured={false} groups={[]} sheetRows={{ rows: sheetRows, median }} mock={false} perChannel={0} />
+    <OutliersBoard
+      configured={false}
+      groups={[]}
+      analyticsRows={{ rows: analyticsRows, median }}
+      mock={false}
+      perChannel={0}
+    />
   );
 }

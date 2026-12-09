@@ -17,7 +17,8 @@ export function IdeasBoard({
   configured,
 }: {
   ideas: IdeaCard[];
-  source: "api" | "sheet";
+  /** "api" = built from the trending search; "empty" = it answered with nothing; "none" = no key. */
+  source: "api" | "empty" | "none";
   configured: boolean;
 }) {
   const { lang, t } = usePrefs();
@@ -25,7 +26,7 @@ export function IdeasBoard({
     <div className="space-y-4">
       <SectionHeading icon={Lightbulb} title={t("ideas.title")} subtitle={t("ideas.subtitle")} />
       <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] leading-relaxed">
-        {t(source === "api" ? "ideas.fromApi" : "ideas.fromSheet")}
+        {t(source === "api" ? "ideas.fromApi" : source === "empty" ? "ideas.fromEmpty" : "ideas.fromNone")}
       </p>
       {!configured ? <SetupCard /> : null}
       {ideas.length === 0 ? (

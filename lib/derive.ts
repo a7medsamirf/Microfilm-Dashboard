@@ -1,9 +1,10 @@
-import type { DashboardData, LogRow, ThresholdRow } from "./parse";
+import type { DashboardData, LogRow, ThresholdRow } from "./types";
+import { EARLY_HOURS, EARLY_SUBS, FULL_HOURS, FULL_SUBS } from "./goals";
 
-export const FULL_SUBS = 1000;
-export const FULL_HOURS = 4000;
-export const EARLY_SUBS = 500;
-export const EARLY_HOURS = 3000;
+// The goals live in lib/goals.ts, one visible place to edit. Re-exported so the pages
+// keep importing them from here.
+export { EARLY_HOURS, EARLY_SUBS, FULL_HOURS, FULL_SUBS };
+
 /** 28-day periods in a year (365 / 28). */
 export const PERIODS_PER_YEAR = 365 / 28;
 

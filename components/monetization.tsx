@@ -17,7 +17,7 @@ import {
   paceNeeded,
 } from "@/lib/derive";
 import type { Lang, Translate } from "@/lib/i18n";
-import type { DashboardData } from "@/lib/parse";
+import type { DashboardData } from "@/lib/types";
 
 function Requirement({
   label,
@@ -113,7 +113,7 @@ export function Monetization({ data, lang, t }: { data: DashboardData; lang: Lan
             target={FULL_HOURS}
             progress={hours.value !== null ? hours.value / FULL_HOURS : 0}
             done={hours.value !== null && hours.value >= FULL_HOURS}
-            hint={hours.estimated ? t("money.estimate") : t("money.fromSheet")}
+            hint={hours.estimated ? t("money.estimate") : t("money.fromAnalytics")}
             lang={lang}
             icon={Clock}
             format={fmtHours}

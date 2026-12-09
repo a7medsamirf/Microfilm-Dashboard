@@ -50,11 +50,11 @@ function BigCard({
 export function LiveStats({
   configured,
   initial,
-  sheetFallback,
+  analyticsFallback,
 }: {
   configured: boolean;
   initial: Stats | null;
-  sheetFallback: { subscribers: number | null; views28: number | null; updatedAt: string | null };
+  analyticsFallback: { subscribers: number | null; views28: number | null; updatedAt: string | null };
 }) {
   const { t } = usePrefs();
   const [stats, setStats] = useState<Stats | null>(initial);
@@ -126,7 +126,7 @@ export function LiveStats({
             <Card>
               <CardContent className="space-y-1 p-5">
                 <p className="text-2xl font-extrabold">
-                  {sheetFallback.subscribers === null ? "—" : fmtNumber(sheetFallback.subscribers, "ar")}
+                  {analyticsFallback.subscribers === null ? "—" : fmtNumber(analyticsFallback.subscribers, "ar")}
                 </p>
                 <p className="text-muted-foreground text-[11px] font-semibold">{t("kpi.subs")}</p>
               </CardContent>
@@ -134,7 +134,7 @@ export function LiveStats({
             <Card>
               <CardContent className="space-y-1 p-5">
                 <p className="text-2xl font-extrabold">
-                  {sheetFallback.views28 === null ? "—" : fmtCompact(sheetFallback.views28, "ar")}
+                  {analyticsFallback.views28 === null ? "—" : fmtCompact(analyticsFallback.views28, "ar")}
                 </p>
                 <p className="text-muted-foreground text-[11px] font-semibold">
                   {t("kpi.views28")} ({t("kpi.views28.sub")})

@@ -1,11 +1,11 @@
 import { AchievementsBoard } from "@/components/vidiq/achievements";
 import { buildAchievements } from "@/lib/vidiq";
 import { getChannelStats, ytConfigured } from "@/lib/youtube";
-import { getDashboardData } from "@/lib/sheets";
+import { getDashboard } from "@/lib/home-data";
 
 export default async function AchievementsPage() {
   const [data, stats] = await Promise.all([
-    getDashboardData(),
+    getDashboard(),
     ytConfigured() ? getChannelStats(false) : Promise.resolve(null),
   ]);
   const achievements = buildAchievements(
