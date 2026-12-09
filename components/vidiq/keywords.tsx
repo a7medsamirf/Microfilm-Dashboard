@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, RefreshCw, Search, Video } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, Download, RefreshCw, Search, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,8 +10,9 @@ import { SectionHeading } from "@/components/section-heading";
 import { usePrefs } from "@/components/prefs";
 import { SetupCard } from "@/components/vidiq/setup-card";
 import { HonestNote, ScorePill, VideoThumb } from "@/components/vidiq/score";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtCompact, fmtNumber } from "@/lib/format";
-import type { KeywordAnalysis, KeywordVideo, OwnKeywordMatch, TagStat } from "@/lib/vidiq";
+import { median, type KeywordAnalysis, type KeywordVideo, type OwnKeywordMatch, type TagStat } from "@/lib/vidiq";
 
 export function KeywordsTool({
   configured,
@@ -217,6 +218,14 @@ export function KeywordsTool({
             {cacheInfo ? <CacheLine info={cacheInfo} /> : null}
           </div>
 
+          {analysis.skippedForeign > 0 ? (
+            <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] leading-relaxed">
+              {analysis.results > 0
+                ? t("kw.foreignSkipped", { n: fmtNumber(analysis.skippedForeign, lang) })
+                : t("kw.allForeign")}
+            </p>
+          ) : null}
+
           {analysis.tags.length ? (
             <TagPanel
               icon="tags"
@@ -237,11 +246,7 @@ export function KeywordsTool({
             />
           ) : null}
 
-          <div className="space-y-3">
-            {analysis.videos.slice(0, 20).map((video) => (
-              <ResultCard key={video.id} video={video} />
-            ))}
-          </div>
+          <ResultsTabs videos={analysis.videos} kindSource={analysis.kindSource} />
         </div>
       ) : null}
     </div>
@@ -388,6 +393,62 @@ function TagPanel({
 }
 
 /** One ranking video: thumbnail, numbers, tags, hashtags, topics and copy buttons. */
+/**
+ * Long-form and Shorts as two separate lists. Each tab carries its own count and its own
+ * totals, and the list under it holds only that kind, so nothing is mixed.
+ */
+function ResultsTabs({
+  videos,
+  kindSource,
+}: {
+  videos: KeywordVideo[];
+  kindSource: "youtube" | "duration";
+}) {
+  const { lang, t } = usePrefs();
+  const [tab, setTab] = useState<"long" | "short">("long");
+  const longs = videos.filter((v) => v.kind !== "short");
+  const shorts = videos.filter((v) => v.kind === "short");
+  const list = tab === "long" ? longs : shorts;
+  const totals = (rows: KeywordVideo[]) =>
+    t("kw.tabTotals", {
+      n: fmtNumber(rows.length, lang),
+      v: fmtCompact(median(rows.map((v) => v.views)), lang),
+      d: fmtCompact(median(rows.map((v) => v.viewsPerDay)), lang),
+    });
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <Tabs value={tab} onValueChange={(v) => setTab(v === "short" ? "short" : "long")}>
+          <TabsList>
+            <TabsTrigger value="long">
+              {t("kw.tabLong")} ({fmtNumber(longs.length, lang)})
+            </TabsTrigger>
+            <TabsTrigger value="short">
+              {t("kw.tabShorts")} ({fmtNumber(shorts.length, lang)})
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <p className="text-muted-foreground text-[11px] font-semibold">{totals(list)}</p>
+      </div>
+
+      {kindSource === "duration" ? <HonestNote textKey="kw.kindByDuration" /> : null}
+
+      {list.length ? (
+        <div className="space-y-3">
+          {list.slice(0, 20).map((video) => (
+            <ResultCard key={video.id} video={video} />
+          ))}
+        </div>
+      ) : (
+        <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-center text-xs">
+          {tab === "long" ? t("kw.tabEmptyLong") : t("kw.tabEmptyShort")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ResultCard({ video }: { video: KeywordVideo }) {
   const { lang, t } = usePrefs();
   const { copied, copy } = useCopy();
@@ -398,14 +459,26 @@ function ResultCard({ video }: { video: KeywordVideo }) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-3 p-3 sm:flex-row sm:p-4">
-        <a
-          href={`https://www.youtube.com/watch?v=${video.id}`}
-          target="_blank"
-          rel="noreferrer"
-          className="w-full shrink-0 sm:w-40"
-        >
-          <VideoThumb id={video.id} title={video.title} thumbnail={video.thumbnail} />
-        </a>
+        <div className="relative w-full shrink-0 sm:w-40">
+          <a
+            href={`https://www.youtube.com/watch?v=${video.id}`}
+            target="_blank"
+            rel="noreferrer"
+            className="block"
+          >
+            <VideoThumb id={video.id} title={video.title} thumbnail={video.thumbnail} />
+          </a>
+          {/* Goes through /api/thumbnail: a download attribute is ignored across origins. */}
+          <a
+            href={`/api/thumbnail?id=${encodeURIComponent(video.id)}&title=${encodeURIComponent(video.title)}`}
+            className="absolute bottom-1.5 start-1.5 inline-flex items-center gap-1 rounded-lg bg-black/70 px-1.5 py-1 text-[10px] font-bold text-white backdrop-blur-sm transition-colors hover:bg-black/85"
+            title={t("kw.saveThumb")}
+            aria-label={t("kw.saveThumb")}
+          >
+            <Download className="size-3" />
+            {t("kw.saveThumbShort")}
+          </a>
+        </div>
 
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-2">

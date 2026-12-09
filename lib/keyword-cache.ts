@@ -24,7 +24,14 @@ export const DAILY_SEARCH_LIMIT = (() => {
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 80;
 })();
 
+/**
+ * Bumped whenever the analysis payload gains a field: an answer cached before the change
+ * has no value for it, so it is treated as a miss instead of rendering half-empty.
+ */
+export const ANALYSIS_VERSION = 2;
+
 export interface KeywordPayload {
+  v?: number;
   query: string;
   analysis: KeywordAnalysis;
   /** When the answer was produced by YouTube (ISO). */
@@ -108,7 +115,7 @@ export async function readCache(query: string): Promise<{ payload: KeywordPayloa
   if (!raw) return null;
   try {
     const payload = JSON.parse(raw) as KeywordPayload;
-    if (!payload?.analysis) return null;
+    if (!payload?.analysis || payload.v !== ANALYSIS_VERSION) return null;
     memory.set(key, { at: Date.now(), payload });
     return { payload, source: "kv" };
   } catch {

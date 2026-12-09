@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { analyzeKeyword, analyzeOwnUploads, type KeywordAnalysis, type OwnKeywordMatch } from "@/lib/vidiq";
 import {
+  analyzeKeyword,
+  analyzeOwnUploads,
+  splitByTitleLanguage,
+  type KeywordAnalysis,
+  type OwnKeywordMatch,
+} from "@/lib/vidiq";
+import { classifyVideos } from "@/lib/video-kind";
+import {
+  ANALYSIS_VERSION,
   CACHE_HOURS,
   CACHE_TTL_SECONDS,
   cacheStatus,
@@ -113,8 +121,13 @@ export async function GET(req: NextRequest) {
   const channelIds = [...new Set(videos.map((v) => v.channelId).filter(Boolean))];
   const channels = await getChannels(channelIds, 86400);
   const savedAt = new Date().toISOString();
-  const analysis = analyzeKeyword(q, videos, channels);
-  await writeCache(q, { query: q, analysis, savedAt });
+  // He targets an Arabic audience, and YouTube's relevanceLanguage hint still lets a few
+  // foreign videos through, so they are dropped before any number is computed.
+  const { arabic, foreign } = splitByTitleLanguage(videos);
+  // Short or long-form per result, straight from YouTube, so the page can split the two lists.
+  const kinds = await classifyVideos(arabic.map((v) => v.id)).catch(() => new Map<string, "short" | "long">());
+  const analysis = { ...analyzeKeyword(q, arabic, channels, kinds), skippedForeign: foreign.length };
+  await writeCache(q, { v: ANALYSIS_VERSION, query: q, analysis, savedAt });
 
   return NextResponse.json(
     withStatus({

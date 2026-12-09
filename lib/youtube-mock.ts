@@ -154,6 +154,16 @@ export const videos: YtVideo[] = [
     tags: ["افلام", "اقتراحات افلام"],
     description: "قائمة أفلام شبه الفيلم.\n\n#اقتراحات_افلام",
   }),
+  v("srch11", "ملخص الفيلم في 45 ثانية | شورت", c3, 6, 240000, {
+    durationSec: 45,
+    tags: ["شورت", "ملخص فيلم"],
+    description: "ملخص سريع.\n\n#شورت",
+  }),
+  v("srch12", "٣ حاجات مخيفة في فيلم الرعب ده | شورت", c4, 3, 91000, {
+    durationSec: 52,
+    tags: ["شورت", "افلام رعب"],
+    description: "تلات حاجات.\n\n#شورت #رعب",
+  }),
   v("srch10", "ملخص The Substance | تحليل الرموز", c2, 90, 30500, {
     tags: ["تحليل فيلم", "ملخص فيلم", "افلام اجنبي"],
     description: "تحليل رموز الفيلم.\n\n#تحليل_فيلم #ملخص_فيلم",
@@ -171,14 +181,23 @@ export const FORCED_QUOTA = process.env.MOCK_QUOTA === "1";
 export function search(q: string): YtVideo[] {
   // Keep it deterministic but query-aware: reuse the sample list and
   // prepend the query words to the first title when they differ.
+  // One Latin-only title rides along, the way a foreign result slips past relevanceLanguage,
+  // so the Arabic filter can be seen working in a preview.
+  const foreign: YtVideo = {
+    ...videos[2],
+    id: "mxf01",
+    title: "Résumé du film The Mist | explication de la fin",
+    views: 840000,
+  };
   if (q && !q.toLowerCase().includes("substance")) {
     const first = videos[0];
     return [
       { ...first, title: `ملخص فيلم ${q} | شرح النهاية`, views: Math.round(first.views / 3) },
       ...videos.slice(1),
+      foreign,
     ];
   }
-  return videos;
+  return [...videos, foreign];
 }
 
 export const trending: TrendingBundle[] = [

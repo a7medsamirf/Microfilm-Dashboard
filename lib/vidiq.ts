@@ -17,6 +17,28 @@ export function median(values: number[]): number {
   return nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
 }
 
+const ARABIC_CHARS = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g;
+const LATIN_CHARS = /[A-Za-z]/g;
+
+/**
+ * His audience is Arabic, so a result counts as Arabic when its title carries Arabic
+ * letters and not more Latin ones than Arabic ones. A film name in Latin script
+ * ("ملخص فيلم The Mist") still passes; a French or English-only title does not.
+ */
+export function isArabicTitle(title: string): boolean {
+  const arabic = (title.match(ARABIC_CHARS) ?? []).length;
+  if (arabic < 3) return false;
+  const latin = (title.match(LATIN_CHARS) ?? []).length;
+  return arabic >= latin;
+}
+
+export function splitByTitleLanguage(videos: YtVideo[]): { arabic: YtVideo[]; foreign: YtVideo[] } {
+  const arabic: YtVideo[] = [];
+  const foreign: YtVideo[] = [];
+  for (const video of videos) (isArabicTitle(video.title) ? arabic : foreign).push(video);
+  return { arabic, foreign };
+}
+
 export function ageDays(iso: string, now = Date.now()): number {
   const t = new Date(iso).getTime();
   if (!Number.isFinite(t)) return 365;
@@ -50,6 +72,8 @@ export interface TagStat {
 
 /** A ranking video with the fields the keyword screen shows. */
 export type KeywordVideo = YtVideo & {
+  /** YouTube's own answer where it has one, otherwise the length rule for the whole list. */
+  kind: "short" | "long" | null;
   viewsPerDay: number;
   subs: number | null;
   /** #hashtags found in the title and description (YouTube only shows the first three). */
@@ -74,6 +98,12 @@ export interface KeywordAnalysis {
   score: number; // 0-100 opportunity score
   trend: TrendDirection;
   videos: KeywordVideo[];
+  /** Where the long/Shorts split came from: YouTube's own routing, or the length rule. */
+  kindSource: "youtube" | "duration";
+  /** Non-Arabic results left out of these numbers, so the screen can say so. */
+  skippedForeign: number;
+  shorts: number;
+  longs: number;
   /** Tags used by more than one ranking video, most common first. */
   tags: TagStat[];
   /** Hashtags found across the ranking videos, most common first. */
@@ -84,11 +114,22 @@ export function analyzeKeyword(
   query: string,
   videos: YtVideo[],
   channels: YtChannel[],
+  kinds?: Map<string, "short" | "long">,
 ): KeywordAnalysis {
   const subsById = new Map(channels.map((c) => [c.id, c.subscribers]));
   const now = Date.now();
+  // One rule for the whole list: YouTube's own type when it answered for every video,
+  // otherwise the length rule for all of them (a Short can run to 3 minutes).
+  const fromYouTube = videos.length > 0 && videos.every((v) => kinds?.has(v.id));
+  const kindSource: "youtube" | "duration" = fromYouTube ? "youtube" : "duration";
+  const kindFor = (video: YtVideo): "short" | "long" | null => {
+    if (fromYouTube) return kinds?.get(video.id) ?? null;
+    if (video.durationSec > 0) return video.durationSec <= 180 ? "short" : "long";
+    return null;
+  };
   const enriched: KeywordVideo[] = videos.map((video) => ({
     ...video,
+    kind: kindFor(video),
     viewsPerDay: Math.round(viewsPerDay(video, now)),
     subs: subsById.get(video.channelId) ?? null,
     hashtags: hashtagsOf(video),
@@ -138,6 +179,10 @@ export function analyzeKeyword(
     score,
     trend,
     videos: enriched,
+    kindSource,
+    skippedForeign: 0,
+    shorts: enriched.filter((v) => v.kind === "short").length,
+    longs: enriched.filter((v) => v.kind !== "short").length,
     tags: tagFrequency(enriched, 15),
     hashtags: hashtagFrequency(enriched, 12),
   };
