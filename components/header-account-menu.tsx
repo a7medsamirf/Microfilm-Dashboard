@@ -41,10 +41,11 @@ function Avatar({ account, className }: { account: HeaderAccount; className?: st
 }
 
 /**
- * The account menu at the inline end of the header, next to the language button.
+ * The account menu at the inline end of the header.
  *
- * It carries what the header already offers (channel, theme, language) plus the two
- * things that belong to the account: settings, and signing in or out of Google.
+ * It carries the theme and language controls (the header no longer shows its own
+ * buttons for them) plus the things that belong to the account: the channel list,
+ * settings, and signing in or out of Google.
  */
 export function HeaderAccountMenu({ account }: { account: HeaderAccount }) {
   const { t, dark, toggleLang, toggleTheme } = usePrefs();

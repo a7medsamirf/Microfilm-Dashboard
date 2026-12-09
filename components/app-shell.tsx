@@ -5,15 +5,12 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Film,
-  Languages,
   Menu,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
-  Sun,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -102,7 +99,7 @@ export function AppShell({
   /** Pages switched off in settings, read from the `pages` cookie on the server. */
   hiddenPages?: string[];
 }) {
-  const { t, lang, dark, toggleLang, toggleTheme } = usePrefs();
+  const { t, lang } = usePrefs();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(navCollapsed);
   const [refreshing, setRefreshing] = useState(false);
@@ -240,20 +237,6 @@ export function AppShell({
               <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing} aria-label={t("header.refresh")}>
                 <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
                 <span className="hidden sm:inline">{refreshing ? t("header.refreshing") : t("header.refresh")}</span>
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="hidden sm:inline-flex"
-                onClick={toggleTheme}
-                aria-label={t(dark ? "header.theme.toLight" : "header.theme.toDark")}
-              >
-                <Sun className="hidden size-4 dark:block" />
-                <Moon className="size-4 dark:hidden" />
-              </Button>
-              <Button variant="secondary" size="sm" onClick={toggleLang} className="gap-1.5">
-                <Languages className="size-3.5" />
-                <span>{t("header.lang")}</span>
               </Button>
               <HeaderAccountMenu account={account} />
             </div>
