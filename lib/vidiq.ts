@@ -422,6 +422,8 @@ export interface IdeaCard {
   demand: "very_high" | "high" | "medium";
   format: "short" | "long" | "both";
   tags: string[];
+  /** YouTube thumbnail URL of the video the idea came from. */
+  thumbnail?: string;
 }
 
 /** Deterministic daily shuffle so "today's ideas" rotate once per day. */
@@ -467,6 +469,7 @@ export function ideasFromTrending(bundles: TrendingBundle[], count = 8): IdeaCar
         demand: vpd > 8000 ? "very_high" : vpd > 2500 ? "high" : "medium",
         format: video.durationSec <= 90 ? "short" : "both",
         tags: ["ملخص فيلم", `فيلم ${movie}`, "شرح النهاية", "افلام اجنبي مترجم"],
+        thumbnail: video.thumbnail,
       });
     }
   }

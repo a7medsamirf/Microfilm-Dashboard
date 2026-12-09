@@ -2,6 +2,7 @@
 
 import { Clapperboard, Flame, TrendingUp } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { VideoThumb } from "@/components/vidiq/score";
 import { cn } from "@/lib/utils";
 import { formatLabel } from "@/lib/labels";
 import type { Lang, Translate } from "@/lib/i18n";
@@ -25,15 +26,39 @@ export function Topics({ data, lang, t }: { data: DashboardData; lang: Lang; t: 
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {data.topics.map((topic, index) => {
         const style = DEMAND_STYLE[topic.demandLevel];
+        // The topic came from a trending video: the thumbnail opens it, and so does the title.
+        const videoUrl = topic.videoId ? `https://www.youtube.com/watch?v=${topic.videoId}` : null;
+        const thumb = topic.videoId || topic.thumbnail;
         return (
           <Card
             key={`${topic.title}-${index}`}
             className="rise flex flex-col gap-2 p-4 transition-shadow hover:shadow-md"
             style={{ animationDelay: `${Math.min(index, 6) * 60}ms` }}
           >
+            {thumb ? (
+              videoUrl ? (
+                <a href={videoUrl} target="_blank" rel="noreferrer" tabIndex={-1} aria-hidden>
+                  <VideoThumb id={topic.videoId ?? ""} title={topic.title} thumbnail={topic.thumbnail} />
+                </a>
+              ) : (
+                <VideoThumb id={topic.videoId ?? ""} title={topic.title} thumbnail={topic.thumbnail} />
+              )
+            ) : null}
+
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-sm font-bold leading-snug" dir="auto">
-                {topic.title}
+                {videoUrl ? (
+                  <a
+                    href={videoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:text-brand underline-offset-2 hover:underline"
+                  >
+                    {topic.title}
+                  </a>
+                ) : (
+                  topic.title
+                )}
               </h3>
               <span
                 className={cn(

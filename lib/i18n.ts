@@ -146,6 +146,8 @@ const ar = {
   "shell.tagline": "كل أدوات القناة في مكان واحد: أرقام، كلمات، أفكار، ومنافسين.",
   "shell.menu": "القائمة",
   "shell.close": "اقفل القائمة",
+  "shell.collapse": "اضم القائمة الجانبية",
+  "shell.expand": "افتح القائمة الجانبية",
 
   "nav.home": "الرئيسية",
   "chan.label": "القناة الحالية",
@@ -657,6 +659,8 @@ const en: Record<keyof Dict, string> = {
   "shell.tagline": "Every channel tool in one place: numbers, keywords, ideas, competitors.",
   "shell.menu": "Menu",
   "shell.close": "Close menu",
+  "shell.collapse": "Collapse side menu",
+  "shell.expand": "Expand side menu",
 
   "nav.home": "Home",
   "chan.label": "Current channel",

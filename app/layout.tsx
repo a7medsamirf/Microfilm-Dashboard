@@ -28,6 +28,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const lang: Lang = jar.get("lang")?.value === "en" ? "en" : "ar";
   const theme = jar.get("theme")?.value;
   const serverDark = theme === "dark";
+  // The side menu's last state, so a collapsed menu never flashes open on load.
+  const navCollapsed = jar.get("nav")?.value === "1";
 
   return (
     <html
@@ -43,7 +45,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-dvh antialiased">
         <PrefsProvider initialLang={lang}>
-          <AppShell>{children}</AppShell>
+          <AppShell navCollapsed={navCollapsed}>{children}</AppShell>
         </PrefsProvider>
       </body>
     </html>

@@ -17,6 +17,10 @@ import {
   Lightbulb,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   RefreshCw,
   Rocket,
   Search,
@@ -49,29 +53,33 @@ const NAV = [
   { href: "/settings", key: "nav.settings", icon: Settings },
 ] as const;
 
-function NavItems({ onNavigate }: { onNavigate?: () => void }) {
+function NavItems({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
   const pathname = usePathname();
   const { t } = usePrefs();
   return (
-    <nav className="flex flex-col gap-1 p-3">
+    <nav className={cn("flex flex-col gap-1 p-3", compact && "px-2")}>
       {NAV.map((item) => {
         const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
         const Icon = item.icon;
+        const label = t(item.key);
         return (
           <Link
             key={item.href}
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
+            aria-label={compact ? label : undefined}
+            title={compact ? label : undefined}
             className={cn(
               "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors",
+              compact && "justify-center px-0",
               active
                 ? "bg-brand/12 text-brand"
                 : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
             <Icon className="size-4 shrink-0" />
-            <span className="truncate">{t(item.key)}</span>
+            {compact ? null : <span className="truncate">{label}</span>}
           </Link>
         );
       })}
@@ -79,27 +87,59 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function Brand() {
+function Brand({ compact = false }: { compact?: boolean }) {
   const { t } = usePrefs();
   return (
-    <Link href="/" className="flex items-center gap-2.5 px-4 py-4">
+    <Link
+      href="/"
+      className={cn("flex items-center gap-2.5 px-4 py-4", compact && "justify-center px-0")}
+      title={compact ? t("app.channel") : undefined}
+    >
       <span className="relative grid size-9 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand to-[#8b5cf6] text-white shadow-lg shadow-brand/25">
         <Film className="size-4.5" />
       </span>
-      <span className="min-w-0">
-        <span className="block truncate text-sm font-extrabold leading-tight">{t("app.channel")}</span>
-        <span className="text-muted-foreground block truncate text-[11px]">{t("app.title")}</span>
-      </span>
+      {compact ? null : (
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-extrabold leading-tight">{t("app.channel")}</span>
+          <span className="text-muted-foreground block truncate text-[11px]">{t("app.title")}</span>
+        </span>
+      )}
     </Link>
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
-  const { t, toggleLang, toggleTheme } = usePrefs();
+export function AppShell({
+  children,
+  navCollapsed = false,
+}: {
+  children: React.ReactNode;
+  /** The side menu's state from the last visit, read from the `nav` cookie on the server. */
+  navCollapsed?: boolean;
+}) {
+  const { t, lang, toggleLang, toggleTheme } = usePrefs();
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(navCollapsed);
   const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
+  // The sidebar sits on the inline-start edge, so the arrow has to point at it.
+  const rtl = lang === "ar";
+  const CollapseIcon = collapsed
+    ? rtl
+      ? PanelRightOpen
+      : PanelLeftOpen
+    : rtl
+      ? PanelRightClose
+      : PanelLeftClose;
+
+  const toggleNav = useCallback(() => {
+    setCollapsed((current) => {
+      const next = !current;
+      // Remembered between visits; the layout reads it back so the page never paints the wrong width.
+      document.cookie = `nav=${next ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`;
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     setOpen(false);
@@ -128,18 +168,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-dvh">
       <NavProgress />
       {/* Desktop sidebar (inline-start: right in RTL) */}
-      <aside className="bg-card/60 fixed inset-y-0 start-0 z-40 hidden w-64 border-e border-border/70 backdrop-blur md:block">
+      <aside
+        className={cn(
+          "bg-card/60 fixed inset-y-0 start-0 z-40 hidden border-e border-border/70 backdrop-blur transition-[width] duration-200 md:block",
+          collapsed ? "md:w-[76px]" : "md:w-64",
+        )}
+      >
         <div className="flex h-full flex-col">
-          <Brand />
-          <div className="px-3 pb-2">
-            <ChannelSwitcher />
-          </div>
+          <Brand compact={collapsed} />
+          {collapsed ? null : (
+            <div className="px-3 pb-2">
+              <ChannelSwitcher />
+            </div>
+          )}
           <div className="scrollbar-thin flex-1 overflow-y-auto">
-            <NavItems />
+            <NavItems compact={collapsed} />
           </div>
-          <p className="text-muted-foreground border-t border-border/60 px-4 py-3 text-[10px] leading-relaxed">
-            {t("shell.tagline")}
-          </p>
+          {collapsed ? null : (
+            <p className="text-muted-foreground border-t border-border/60 px-4 py-3 text-[10px] leading-relaxed">
+              {t("shell.tagline")}
+            </p>
+          )}
         </div>
       </aside>
 
@@ -168,9 +217,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       ) : null}
 
-      <div className="flex min-h-dvh flex-col md:ms-64">
+      <div
+        className={cn(
+          "flex min-h-dvh flex-col transition-[margin] duration-200 md:ms-64",
+          collapsed && "md:ms-[76px]",
+        )}
+      >
         <header className="bg-background/80 sticky top-0 z-30 border-b border-border/70 backdrop-blur-xl">
           <div className="flex items-center gap-2 px-4 py-2.5 sm:px-6">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="hidden md:inline-flex"
+              onClick={toggleNav}
+              aria-label={t(collapsed ? "shell.expand" : "shell.collapse")}
+              aria-expanded={!collapsed}
+              title={t(collapsed ? "shell.expand" : "shell.collapse")}
+            >
+              <CollapseIcon className="size-4.5" />
+            </Button>
             <Button
               variant="ghost"
               size="icon-sm"

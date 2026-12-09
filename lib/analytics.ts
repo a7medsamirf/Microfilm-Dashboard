@@ -18,11 +18,9 @@ import { ACCOUNTS_COOKIE, unsealVault } from "@/lib/accounts";
 import { EMPTY_AUDIENCE, type AudienceData, type AudienceRow } from "@/lib/audience";
 import { HOME_CACHE_MINUTES } from "@/lib/config";
 import {
-  chooseSplit,
   kindFromContentType,
   kindFromDuration,
-  splitFromContentTypes,
-  splitFromVideos,
+  splitForVideos,
   type ContentKind,
 } from "@/lib/content-split";
 import { EARLY_SUBS, FULL_HOURS, FULL_SUBS, PERIODS_PER_YEAR, paceNeeded } from "@/lib/derive";
@@ -35,9 +33,9 @@ import { getVideos, ytConfigured } from "@/lib/youtube";
 
 const ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports";
 const API = "https://www.googleapis.com/youtube/v3";
-// v3: the v2 answers carry the split of the build that read it from the sheet (0 Shorts),
-// and a deploy must not keep serving that for the length of the cache.
-const CACHE_KEY = (id: string) => `home:v3:${id}`;
+// v4: the v3 answers carry the split that trusted the channel-wide creatorContentType answer
+// (100% Shorts), and a deploy must not keep serving that for the length of the cache.
+const CACHE_KEY = (id: string) => `home:v4:${id}`;
 const TTL_SECONDS = Math.max(5, HOME_CACHE_MINUTES) * 60;
 
 const memory = new Map<string, { at: number; core: AnalyticsCore }>();
@@ -158,8 +156,14 @@ const GENDER_AR: Record<string, string> = { male: "ذكور", female: "إناث"
 
 /* ------------------------------------------------------------------ kinds */
 
-/** How many videos the type lookup covers in one answer. */
-const KIND_IDS = 100;
+/**
+ * How many videos the type lookup covers in one answer.
+ *
+ * It has to cover every row of the 28-day video report (200, the Analytics page cap): the
+ * Shorts/long-form card is built from these same types, and a video the lookup skipped would
+ * drop out of that card's total while staying in the list beside it.
+ */
+const KIND_IDS = 200;
 /** How many of the leftovers the no-quota /shorts check may ask about. */
 const KIND_REDIRECT_IDS = 20;
 
@@ -259,10 +263,13 @@ async function loadAnalytics(token: string, channel: { id: string; title: string
   const hours12All = rows365.length ? hoursOfRows(rows365) : null;
   const hours12Long = long365.length ? hoursOfRows(long365) : null;
 
-  // The 28-day split: the channel-wide answer, else the same question asked per video.
-  const split = chooseSplit(
-    splitFromContentTypes(rows28.map((r) => ({ type: String(r.creatorContentType ?? ""), views: n(r.views) }))),
-    splitFromVideos(perVideo.map((r) => ({ kind: kinds.get(String(r.video)) ?? null, views: n(r.views) }))),
+  // The 28-day split, from the same per-video types the list below is typed with (`kinds`):
+  // one source of truth for a video's type, so the doughnut and the list cannot disagree.
+  // The channel-wide answer is only a fallback for when no video could be typed at all.
+  const split = splitForVideos(
+    perVideo.map((r) => ({ id: String(r.video), views: n(r.views) })),
+    kinds,
+    rows28.map((r) => ({ type: String(r.creatorContentType ?? ""), views: n(r.views) })),
   );
 
   const hours28 = days.reduce((s, d) => s + d.hours, 0);
@@ -399,6 +406,15 @@ async function loadAnalytics(token: string, channel: { id: string; title: string
     notes: [
       "الأرقام دي من YouTube Analytics مباشرة للقناة المختارة فوق، آخر 28 يوم.",
       "ساعات الفيديوهات الطويلة مقسومة بنسبة آخر 28 يوم (يوتيوب مابيرجّعش تقسيم يومي).",
+      // Only when YouTube could not type some of the videos: the split then counts the ones
+      // it knows and says so, instead of quietly presenting a partial total as the whole.
+      ...(split && split.unknown > 0
+        ? [
+            `تقسيم الشورتس والطويل متحسب على الفيديوهات اللي يوتيوب حدد نوعها؛ فيه ${Math.round(
+              split.unknown,
+            )} مشاهدة لفيديوهات من غير نوع معروف ومش داخلة في الرقم.`,
+          ]
+        : []),
     ],
     asOf: dayStr(end),
     title,

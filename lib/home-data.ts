@@ -112,6 +112,9 @@ function topicsFromIdeas(ideas: IdeaCard[]): TopicRow[] {
     demandLevel: DEMAND_LEVEL[idea.demand] ?? "unknown",
     reason: idea.reason,
     formatRaw: FORMAT_RAW[idea.format] ?? "",
+    // The video the topic came from: the card opens it and shows its thumbnail.
+    videoId: idea.id,
+    thumbnail: idea.thumbnail,
   }));
 }
 

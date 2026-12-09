@@ -53,6 +53,10 @@ export interface TopicRow {
   demandLevel: DemandLevel;
   reason: string;
   formatRaw: string;
+  /** The trending video this topic was taken from, so the card can open it. */
+  videoId?: string;
+  /** Its YouTube thumbnail URL; the card falls back to ytimg by id. */
+  thumbnail?: string;
 }
 
 export interface VideoRow {
