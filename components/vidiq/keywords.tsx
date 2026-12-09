@@ -1,15 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, Download, RefreshCw, Search, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { SectionHeading } from "@/components/section-heading";
 import { usePrefs } from "@/components/prefs";
 import { SetupCard } from "@/components/vidiq/setup-card";
 import { HonestNote, ScorePill, VideoThumb } from "@/components/vidiq/score";
+import { GradeRow } from "@/components/vidiq/grade";
+import { CoverBadge, fill, ownTexts } from "@/components/vidiq/own-badge";
+import { useArchive } from "@/components/vidiq/use-archive";
+import { AddToPipeline } from "@/components/vidiq/add-to-pipeline";
+import type { ArchiveHit } from "@/lib/archive";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtCompact, fmtNumber } from "@/lib/format";
 import { median, type KeywordAnalysis, type KeywordVideo, type OwnKeywordMatch, type TagStat } from "@/lib/vidiq";
@@ -38,6 +42,9 @@ export function KeywordsTool({
   } | null>(null);
   const [missingKey, setMissingKey] = useState(!configured);
   const [analysis, setAnalysis] = useState<KeywordAnalysis | null>(null);
+  // His own uploads, so every result can say "عندك" or "جديد" before he starts work.
+  const { cover, unknown: archiveUnknown } = useArchive();
+  const [freshOnly, setFreshOnly] = useState(false);
 
   async function run(query: string) {
     const value = query.trim();
@@ -131,15 +138,27 @@ export function KeywordsTool({
 
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-muted-foreground text-[11px] font-semibold">{t("kw.suggest")}</span>
-        {suggestions.map((s) => (
-          <button
-            key={s}
-            onClick={() => void run(s)}
-            className="bg-muted hover:bg-brand/12 hover:text-brand rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
-          >
-            {s}
-          </button>
-        ))}
+        {suggestions.map((s) => {
+          const hit = cover(s);
+          return (
+            <button
+              key={s}
+              onClick={() => void run(s)}
+              title={
+                hit
+                  ? fill(ownTexts[lang].haveTitle, {
+                      title: hit.video.title,
+                      views: fmtCompact(hit.video.views, lang),
+                    })
+                  : undefined
+              }
+              className="bg-muted hover:bg-brand/12 hover:text-brand inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
+            >
+              {hit ? <Check className="text-success size-3" /> : null}
+              {s}
+            </button>
+          );
+        })}
       </div>
 
       {missingKey ? <SetupCard /> : null}
@@ -196,25 +215,31 @@ export function KeywordsTool({
                   <p className="text-muted-foreground text-[11px]">{t("kw.medianSubs")}</p>
                 </div>
               </div>
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-[11px] font-semibold">
-                  <span>{t("kw.demand")}</span>
-                  <span>{analysis.demand}/100</span>
-                </div>
-                <Progress value={analysis.demand} />
-                <div className="flex justify-between text-[11px] font-semibold">
-                  <span>{t("kw.competition")}</span>
-                  <span>{analysis.competition}/100</span>
-                </div>
-                <Progress value={analysis.competition} indicatorClassName="bg-warning" />
+              <div className="space-y-2">
+                <GradeRow label={t("kw.demand")} value={analysis.demand} />
+                <GradeRow label={t("kw.competition")} value={analysis.competition} />
               </div>
             </CardContent>
           </Card>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <p className="text-muted-foreground text-[11px] font-semibold">
               {analysis.results} {t("kw.results")}
             </p>
+            <CoverBadge hit={cover(analysis.query)} unknown={archiveUnknown} />
+            <button
+              type="button"
+              onClick={() => setFreshOnly((v) => !v)}
+              aria-pressed={freshOnly}
+              className={
+                freshOnly
+                  ? "border-brand bg-brand/12 text-brand rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors"
+                  : "border-border text-muted-foreground hover:text-foreground rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors"
+              }
+            >
+              {freshOnly ? ownTexts[lang].freshOnlyOn : ownTexts[lang].freshOnly}
+            </button>
+            <AddToPipeline query={analysis.query} demand={analysis.demand} />
             {cacheInfo ? <CacheLine info={cacheInfo} /> : null}
           </div>
 
@@ -246,7 +271,14 @@ export function KeywordsTool({
             />
           ) : null}
 
-          <ResultsTabs videos={analysis.videos} kindSource={analysis.kindSource} />
+          <ResultsTabs
+            videos={analysis.videos}
+            kindSource={analysis.kindSource}
+            cover={cover}
+            unknown={archiveUnknown}
+            freshOnly={freshOnly}
+            onShowAll={() => setFreshOnly(false)}
+          />
         </div>
       ) : null}
     </div>
@@ -400,14 +432,31 @@ function TagPanel({
 function ResultsTabs({
   videos,
   kindSource,
+  cover,
+  unknown,
+  freshOnly,
+  onShowAll,
 }: {
   videos: KeywordVideo[];
   kindSource: "youtube" | "duration";
+  cover: (title: string, tags?: string[]) => ArchiveHit | null;
+  unknown: boolean;
+  freshOnly: boolean;
+  onShowAll: () => void;
 }) {
   const { lang, t } = usePrefs();
+  const text = ownTexts[lang];
   const [tab, setTab] = useState<"long" | "short">("long");
-  const longs = videos.filter((v) => v.kind !== "short");
-  const shorts = videos.filter((v) => v.kind === "short");
+  // One pass over the results, so the badge on a row and the "جديد بس" count agree.
+  const hits = useMemo(() => {
+    const map = new Map<string, ArchiveHit | null>();
+    for (const video of videos) map.set(video.id, cover(video.title, video.tags));
+    return map;
+  }, [videos, cover]);
+  const covered = videos.filter((v) => hits.get(v.id)).length;
+  const shown = freshOnly ? videos.filter((v) => !hits.get(v.id)) : videos;
+  const longs = shown.filter((v) => v.kind !== "short");
+  const shorts = shown.filter((v) => v.kind === "short");
   const list = tab === "long" ? longs : shorts;
   const totals = (rows: KeywordVideo[]) =>
     t("kw.tabTotals", {
@@ -434,22 +483,33 @@ function ResultsTabs({
 
       {kindSource === "duration" ? <HonestNote textKey="kw.kindByDuration" /> : null}
 
+      {freshOnly && covered > 0 ? (
+        <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] font-semibold">
+          {fill(text.hidden, { n: fmtNumber(covered, lang) })}
+        </p>
+      ) : null}
+
       {list.length ? (
         <div className="space-y-3">
           {list.slice(0, 20).map((video) => (
-            <ResultCard key={video.id} video={video} />
+            <ResultCard key={video.id} video={video} hit={hits.get(video.id) ?? null} unknown={unknown} />
           ))}
         </div>
       ) : (
         <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-center text-xs">
-          {tab === "long" ? t("kw.tabEmptyLong") : t("kw.tabEmptyShort")}
+          {freshOnly && covered > 0 ? text.freshEmpty : tab === "long" ? t("kw.tabEmptyLong") : t("kw.tabEmptyShort")}
+          {freshOnly && covered > 0 ? (
+            <button type="button" onClick={onShowAll} className="text-brand ms-2 font-bold">
+              {text.showAll}
+            </button>
+          ) : null}
         </p>
       )}
     </div>
   );
 }
 
-function ResultCard({ video }: { video: KeywordVideo }) {
+function ResultCard({ video, hit, unknown }: { video: KeywordVideo; hit: ArchiveHit | null; unknown: boolean }) {
   const { lang, t } = usePrefs();
   const { copied, copy } = useCopy();
   const [open, setOpen] = useState(false);
@@ -492,9 +552,12 @@ function ResultCard({ video }: { video: KeywordVideo }) {
               >
                 {video.title}
               </a>
-              <p className="text-muted-foreground mt-0.5 truncate text-[11px]" dir="auto">
-                {video.channelTitle} · {video.subs === null ? "—" : fmtCompact(video.subs, lang)} {t("kw.table.subs")}
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <CoverBadge hit={hit} unknown={unknown} />
+                <span className="text-muted-foreground truncate text-[11px]" dir="auto">
+                  {video.channelTitle} · {video.subs === null ? "—" : fmtCompact(video.subs, lang)} {t("kw.table.subs")}
+                </span>
+              </div>
             </div>
             <div className="flex shrink-0 gap-4 text-end">
               <div>

@@ -8,9 +8,11 @@ import {
   Award,
   BarChart3,
   FileSearch,
+  FlaskConical,
   Film,
   Gauge,
   Languages,
+  KanbanSquare,
   LayoutDashboard,
   Lightbulb,
   Menu,
@@ -32,7 +34,9 @@ import { usePrefs } from "@/components/prefs";
 
 const NAV = [
   { href: "/", key: "nav.home", icon: LayoutDashboard },
+  { href: "/pipeline", key: "nav.pipeline", icon: KanbanSquare },
   { href: "/keywords", key: "nav.keywords", icon: Search },
+  { href: "/experiments", key: "nav.experiments", icon: FlaskConical },
   { href: "/ideas", key: "nav.ideas", icon: Lightbulb },
   { href: "/outliers", key: "nav.outliers", icon: Rocket },
   { href: "/alerts", key: "nav.alerts", icon: Siren },

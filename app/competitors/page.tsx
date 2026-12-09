@@ -1,5 +1,6 @@
 import { CompetitorsPage, type LiveCompetitor } from "@/components/vidiq/competitors";
 import { SheetCompetitors } from "@/components/vidiq/sheet-competitors";
+import { TrackedCompetitors } from "@/components/vidiq/tracked-competitors";
 import { getCompetitorLatest, getChannelStats, ytConfigured, ytMocked } from "@/lib/youtube";
 import { getDashboardData } from "@/lib/sheets";
 
@@ -23,6 +24,7 @@ export default async function Page() {
 
   return (
     <div className="space-y-6">
+      <TrackedCompetitors />
       <CompetitorsPage configured={configured} mocked={ytMocked()} own={own} live={live} />
       <SheetCompetitors data={data} />
     </div>

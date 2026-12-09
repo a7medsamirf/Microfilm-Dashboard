@@ -93,6 +93,10 @@ const v = (
 
 /** Own uploads, newest first. Deliberately uneven views so outliers show. */
 export const ownUploads: YtVideo[] = [
+  // Fresh uploads inside the 48-hour window: one well under the channel's pace, one above,
+  // so the home page's 48-hour strip has both states to render in a sample build.
+  v("own00a", "ملخص فيلم The End 2017 | الأسانسير اللي بقى أمان", ownChannel, 1, 120),
+  v("own00b", "شرح نهاية فيلم The End 2017 في دقيقة", ownChannel, 1, 5900, { durationSec: 58 }),
   v("own01", "ملخص فيلم Substance | شرح النهاية الصادمة", ownChannel, 2, 21300),
   v("own02", "ملخص فيلم The Wild Robot | قصة كاملة", ownChannel, 5, 5400),
   v("own03", "فيلم رعب حقيقي؟ ملخص Terrifier 3", ownChannel, 8, 8900, { durationSec: 71 }),

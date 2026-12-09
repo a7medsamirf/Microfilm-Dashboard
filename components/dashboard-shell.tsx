@@ -13,6 +13,8 @@ import { ActionsToday } from "@/components/vidiq/actions-today";
 import { First30 } from "@/components/vidiq/first30";
 import { ContentSplit } from "@/components/vidiq/content-split";
 import { PublishInsight } from "@/components/vidiq/publish-insight";
+import { First48Alert } from "@/components/vidiq/first48-alert";
+import type { First48Report } from "@/lib/first48";
 import type { AudienceData } from "@/lib/audience";
 import { Footer } from "@/components/footer";
 import { SectionHeading } from "@/components/section-heading";
@@ -29,6 +31,7 @@ export function DashboardShell({
   kind = "sheet",
   channel = null,
   note = null,
+  first48 = null,
 }: {
   data: DashboardData;
   audience: AudienceData;
@@ -37,6 +40,8 @@ export function DashboardShell({
   kind?: "analytics" | "sheet";
   channel?: { id: string; title: string } | null;
   note?: string | null;
+  /** Fresh uploads against the channel's own median pace, when it could be read. */
+  first48?: First48Report | null;
 }) {
   const { lang, dark, t } = usePrefs();
   const rtl = lang === "ar";
@@ -104,6 +109,8 @@ export function DashboardShell({
           <span>{t(data.meta.source === "mixed" ? "banner.mixed" : "banner.snapshot")}</span>
         </div>
       ) : null}
+
+      {first48 && first48.baseline > 0 ? <First48Alert report={first48} /> : null}
 
       <Hero data={data} lang={lang} t={t} />
       <KpiGrid data={data} lang={lang} t={t} />

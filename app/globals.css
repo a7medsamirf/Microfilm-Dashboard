@@ -114,6 +114,8 @@
   --grid-line: rgba(18, 19, 27, 0.07);
   --hero-glow: rgba(79, 70, 229, 0.18);
   --hero-glow-2: rgba(245, 158, 11, 0.16);
+  /* Lightness for every graded score colour (see lib/grade.ts). */
+  --grade-l: 38%;
 }
 
 .dark {
@@ -134,6 +136,7 @@
   --grid-line: rgba(255, 255, 255, 0.06);
   --hero-glow: rgba(99, 102, 241, 0.3);
   --hero-glow-2: rgba(251, 191, 36, 0.14);
+  --grade-l: 64%;
 }
 
 @layer base {

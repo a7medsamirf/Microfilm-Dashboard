@@ -3,14 +3,20 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { usePrefs } from "@/components/prefs";
+import { grade } from "@/lib/grade";
 
-/** 0-100 score pill: green >= 67, amber >= 34, red below. */
+/**
+ * 0-100 score pill on the shared colour scale: red at 0, amber at 50, green at 100.
+ * The number is always inside the pill, so the colour never has to be read alone.
+ */
 export function ScorePill({ value, label }: { value: number; label: string }) {
-  const tone =
-    value >= 67 ? "bg-success/12 text-success" : value >= 34 ? "bg-warning/14 text-warning" : "bg-danger/12 text-danger";
+  const g = grade(value);
   return (
     <div className="flex flex-col items-center gap-1">
-      <span className={cn("grid size-14 place-items-center rounded-2xl text-lg font-extrabold", tone)}>
+      <span
+        className="grid size-14 place-items-center rounded-2xl text-lg font-extrabold tabular-nums"
+        style={{ color: g.color, backgroundColor: g.tint, border: `1px solid ${g.border}` }}
+      >
         {value}
       </span>
       <span className="text-muted-foreground text-[11px] font-semibold">{label}</span>
