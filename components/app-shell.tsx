@@ -1,20 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  Activity,
-  Award,
-  BarChart3,
-  FileSearch,
-  FlaskConical,
   Film,
-  Gauge,
   Languages,
-  KanbanSquare,
-  LayoutDashboard,
-  Lightbulb,
   Menu,
   Moon,
   PanelLeftClose,
@@ -22,43 +13,32 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
-  Rocket,
-  Search,
-  Settings,
   Sun,
-  Siren,
-  Trophy,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NavProgress } from "@/components/nav-progress";
 import { ChannelSwitcher } from "@/components/channel-switcher";
+import { HeaderAccountMenu } from "@/components/header-account-menu";
+import { NAV, type NavPage } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { usePrefs } from "@/components/prefs";
+import type { HeaderAccount } from "@/lib/header-account";
 
-const NAV = [
-  { href: "/", key: "nav.home", icon: LayoutDashboard },
-  { href: "/pipeline", key: "nav.pipeline", icon: KanbanSquare },
-  { href: "/keywords", key: "nav.keywords", icon: Search },
-  { href: "/experiments", key: "nav.experiments", icon: FlaskConical },
-  { href: "/ideas", key: "nav.ideas", icon: Lightbulb },
-  { href: "/outliers", key: "nav.outliers", icon: Rocket },
-  { href: "/alerts", key: "nav.alerts", icon: Siren },
-  { href: "/competitors", key: "nav.competitors", icon: Trophy },
-  { href: "/seo", key: "nav.seo", icon: Gauge },
-  { href: "/stats", key: "nav.stats", icon: Activity },
-  { href: "/achievements", key: "nav.achievements", icon: Award },
-  { href: "/video", key: "nav.video", icon: FileSearch },
-  { href: "/studio", key: "nav.studio", icon: BarChart3 },
-  { href: "/settings", key: "nav.settings", icon: Settings },
-] as const;
-
-function NavItems({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
+function NavItems({
+  pages,
+  onNavigate,
+  compact = false,
+}: {
+  pages: NavPage[];
+  onNavigate?: () => void;
+  compact?: boolean;
+}) {
   const pathname = usePathname();
   const { t } = usePrefs();
   return (
     <nav className={cn("flex flex-col gap-1 p-3", compact && "px-2")}>
-      {NAV.map((item) => {
+      {pages.map((item) => {
         const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
         const Icon = item.icon;
         const label = t(item.key);
@@ -111,12 +91,18 @@ function Brand({ compact = false }: { compact?: boolean }) {
 export function AppShell({
   children,
   navCollapsed = false,
+  account,
+  hiddenPages = [],
 }: {
   children: React.ReactNode;
   /** The side menu's state from the last visit, read from the `nav` cookie on the server. */
   navCollapsed?: boolean;
+  /** The channel and Google account the header shows. */
+  account: HeaderAccount;
+  /** Pages switched off in settings, read from the `pages` cookie on the server. */
+  hiddenPages?: string[];
 }) {
-  const { t, lang, toggleLang, toggleTheme } = usePrefs();
+  const { t, lang, dark, toggleLang, toggleTheme } = usePrefs();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(navCollapsed);
   const [refreshing, setRefreshing] = useState(false);
@@ -131,6 +117,8 @@ export function AppShell({
     : rtl
       ? PanelRightClose
       : PanelLeftClose;
+
+  const pages = useMemo(() => NAV.filter((page) => !hiddenPages.includes(page.href)), [hiddenPages]);
 
   const toggleNav = useCallback(() => {
     setCollapsed((current) => {
@@ -182,7 +170,7 @@ export function AppShell({
             </div>
           )}
           <div className="scrollbar-thin flex-1 overflow-y-auto">
-            <NavItems compact={collapsed} />
+            <NavItems pages={pages} compact={collapsed} />
           </div>
           {collapsed ? null : (
             <p className="text-muted-foreground border-t border-border/60 px-4 py-3 text-[10px] leading-relaxed">
@@ -211,7 +199,7 @@ export function AppShell({
               <ChannelSwitcher />
             </div>
             <div className="flex-1 overflow-y-auto">
-              <NavItems onNavigate={() => setOpen(false)} />
+              <NavItems pages={pages} onNavigate={() => setOpen(false)} />
             </div>
           </aside>
         </div>
@@ -253,7 +241,13 @@ export function AppShell({
                 <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
                 <span className="hidden sm:inline">{refreshing ? t("header.refreshing") : t("header.refresh")}</span>
               </Button>
-              <Button variant="ghost" size="icon-sm" onClick={toggleTheme} aria-label={t("header.theme.toDark")}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="hidden sm:inline-flex"
+                onClick={toggleTheme}
+                aria-label={t(dark ? "header.theme.toLight" : "header.theme.toDark")}
+              >
                 <Sun className="hidden size-4 dark:block" />
                 <Moon className="size-4 dark:hidden" />
               </Button>
@@ -261,6 +255,7 @@ export function AppShell({
                 <Languages className="size-3.5" />
                 <span>{t("header.lang")}</span>
               </Button>
+              <HeaderAccountMenu account={account} />
             </div>
           </div>
         </header>

@@ -98,6 +98,12 @@ const ar = {
     unknown_target: "طلب غير معروف.",
   } as Record<string, string>,
 
+  pagesTitle: "الصفحات في القائمة الجانبية",
+  pagesBody:
+    "اقفل أي صفحة مش بتستخدمها وهتختفي من القائمة الجانبية. الصفحة نفسها بتفضل شغالة لو فتحت لينكها مباشرة، والقائمة دي هي اللي بتتغير بس.",
+  pagesVisible: "ظاهرة",
+  pagesHidden: "مخفية",
+
   channelResolved: "القناة: {t} · {n} مشترك",
   reportingJobs: "عدد مهام التقارير: {n}",
 };
@@ -199,6 +205,12 @@ const en: typeof ar = {
     network: "Network error talking to the server.",
     unknown_target: "Unknown request.",
   },
+
+  pagesTitle: "Pages in the side menu",
+  pagesBody:
+    "Turn off any page you do not use and it disappears from the side menu. The page itself still works if you open its link directly; only the menu changes.",
+  pagesVisible: "Shown",
+  pagesHidden: "Hidden",
 
   channelResolved: "Channel: {t} · {n} subscribers",
   reportingJobs: "Report jobs: {n}",

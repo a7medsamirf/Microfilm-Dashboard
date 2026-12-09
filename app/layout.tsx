@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import "./globals.css";
 import { PrefsProvider } from "@/components/prefs";
 import { AppShell } from "@/components/app-shell";
+import { headerAccount } from "@/lib/header-account";
+import { PAGES_COOKIE, parseHiddenPages } from "@/lib/nav";
 import type { Lang } from "@/lib/i18n";
 
 export const metadata: Metadata = {
@@ -30,6 +32,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const serverDark = theme === "dark";
   // The side menu's last state, so a collapsed menu never flashes open on load.
   const navCollapsed = jar.get("nav")?.value === "1";
+  // Pages switched off in settings, so the menu never paints a row it should not have.
+  const hiddenPages = parseHiddenPages(jar.get(PAGES_COOKIE)?.value);
+  // The channel and Google account the header shows. Cookies only: no YouTube call.
+  const account = await headerAccount();
 
   return (
     <html
@@ -45,7 +51,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-dvh antialiased">
         <PrefsProvider initialLang={lang}>
-          <AppShell navCollapsed={navCollapsed}>{children}</AppShell>
+          <AppShell navCollapsed={navCollapsed} account={account} hiddenPages={hiddenPages}>
+            {children}
+          </AppShell>
         </PrefsProvider>
       </body>
     </html>

@@ -27,6 +27,7 @@ import { usePrefs } from "@/components/prefs";
 import { Plus, Tv } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SettingsState } from "@/lib/settings";
+import { PagesSection } from "@/components/settings/pages-section";
 import { settingsTexts } from "@/components/settings/texts";
 import { fmtNumber } from "@/lib/format";
 
@@ -172,7 +173,16 @@ function IntegrationCard({
   );
 }
 
-export function Settings({ state, envList }: { state: SettingsState; envList: string }) {
+export function Settings({
+  state,
+  envList,
+  hiddenPages = [],
+}: {
+  state: SettingsState;
+  envList: string;
+  /** Pages switched off in the side menu, from the `pages` cookie. */
+  hiddenPages?: string[];
+}) {
   const { lang, t } = usePrefs();
   const x = settingsTexts[lang];
   const [busy, setBusy] = useState<string | null>(null);
@@ -253,6 +263,8 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
           </Button>
         </a>
       </div>
+
+      <PagesSection hidden={hiddenPages} />
 
       <Card className="border-brand/30 bg-brand/5">
         <CardContent className="space-y-3 p-5">
@@ -373,7 +385,7 @@ export function Settings({ state, envList }: { state: SettingsState; envList: st
         </div>
       </IntegrationCard>
 
-      <Card>
+      <Card id="accounts" className="scroll-mt-24">
         <CardContent className="space-y-2 p-5">
           <h2 className="flex items-center gap-2 text-sm font-extrabold">
             <Tv className="text-brand size-4" /> {t("chan.accounts")}
