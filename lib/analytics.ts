@@ -17,15 +17,27 @@ import { cookies } from "next/headers";
 import { ACCOUNTS_COOKIE, unsealVault } from "@/lib/accounts";
 import { EMPTY_AUDIENCE, type AudienceData, type AudienceRow } from "@/lib/audience";
 import { HOME_CACHE_MINUTES } from "@/lib/config";
+import {
+  chooseSplit,
+  kindFromContentType,
+  kindFromDuration,
+  splitFromContentTypes,
+  splitFromVideos,
+  type ContentKind,
+} from "@/lib/content-split";
 import { EARLY_SUBS, FULL_HOURS, FULL_SUBS, PERIODS_PER_YEAR, paceNeeded } from "@/lib/derive";
 import { getSession, refreshAccessToken } from "@/lib/google-auth";
 import { kvCommand, kvConfig } from "@/lib/keyword-cache";
 import type { LogDay } from "@/lib/log-store";
 import type { ChannelMetrics, ThresholdRow, VideoRow } from "@/lib/types";
+import { classifyVideos } from "@/lib/video-kind";
+import { getVideos, ytConfigured } from "@/lib/youtube";
 
 const ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports";
 const API = "https://www.googleapis.com/youtube/v3";
-const CACHE_KEY = (id: string) => `home:v2:${id}`;
+// v3: the v2 answers carry the split of the build that read it from the sheet (0 Shorts),
+// and a deploy must not keep serving that for the length of the cache.
+const CACHE_KEY = (id: string) => `home:v3:${id}`;
 const TTL_SECONDS = Math.max(5, HOME_CACHE_MINUTES) * 60;
 
 const memory = new Map<string, { at: number; core: AnalyticsCore }>();
@@ -50,19 +62,35 @@ export interface AnalyticsCore {
 /** Why there is no answer, in terms a screen can explain. */
 export type AnalyticsFailure = "no_token" | "no_data";
 
-async function query(token: string, params: Record<string, string>): Promise<Record<string, string | number>[]> {
+/**
+ * One Analytics query. `null` means YouTube did not answer, which is a different thing from
+ * an answer with no rows: a refused split must never be read as «no Shorts».
+ */
+async function queryOr(
+  token: string,
+  params: Record<string, string>,
+): Promise<Record<string, string | number>[] | null> {
   const qs = new URLSearchParams({ ids: "channel==MINE", ...params });
-  const res = await fetch(`${ANALYTICS}?${qs.toString()}`, {
-    headers: { authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-  if (!res.ok) return [];
-  const json = (await res.json().catch(() => ({}))) as {
-    columnHeaders?: { name: string }[];
-    rows?: (string | number)[][];
-  };
-  const names = (json.columnHeaders ?? []).map((c) => c.name);
-  return (json.rows ?? []).map((row) => Object.fromEntries(row.map((v, i) => [names[i], v])));
+  try {
+    const res = await fetch(`${ANALYTICS}?${qs.toString()}`, {
+      headers: { authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = (await res.json().catch(() => null)) as {
+      columnHeaders?: { name?: string }[];
+      rows?: (string | number)[][];
+    } | null;
+    if (!json) return null;
+    const names = (json.columnHeaders ?? []).map((c) => String(c.name ?? ""));
+    return (json.rows ?? []).map((row) => Object.fromEntries(row.map((v, i) => [names[i], v])));
+  } catch {
+    return null;
+  }
+}
+
+async function query(token: string, params: Record<string, string>): Promise<Record<string, string | number>[]> {
+  return (await queryOr(token, params)) ?? [];
 }
 
 async function apiGet<T>(url: string, token: string): Promise<T | null> {
@@ -128,6 +156,44 @@ const ageLabel = (group: string) => group.replace(/^age/i, "").replace(/-$/, "+"
 
 const GENDER_AR: Record<string, string> = { male: "ذكور", female: "إناث" };
 
+/* ------------------------------------------------------------------ kinds */
+
+/** How many videos the type lookup covers in one answer. */
+const KIND_IDS = 100;
+/** How many of the leftovers the no-quota /shorts check may ask about. */
+const KIND_REDIRECT_IDS = 20;
+
+/**
+ * Short or long-form for each video id.
+ *
+ * The Data API's own length answers for a whole batch in one call (3 minutes or less is a
+ * Short, the same rule the 48-hour strip uses). When there is no key, or a video is not in
+ * the answer, /shorts/<id> answers for itself: YouTube serves that page for a Short and
+ * redirects to /watch for anything else.
+ */
+async function videoKinds(ids: string[]): Promise<Map<string, ContentKind>> {
+  const map = new Map<string, ContentKind>();
+  const wanted = [...new Set(ids.filter(Boolean))].slice(0, KIND_IDS);
+  if (wanted.length === 0) return map;
+
+  if (ytConfigured()) {
+    for (let i = 0; i < wanted.length; i += 50) {
+      const found = await getVideos(wanted.slice(i, i + 50)).catch(() => []);
+      for (const video of found) {
+        const kind = kindFromDuration(video.durationSec);
+        if (kind) map.set(video.id, kind);
+      }
+    }
+  }
+
+  const rest = wanted.filter((id) => !map.has(id)).slice(0, KIND_REDIRECT_IDS);
+  if (rest.length) {
+    const asked = await classifyVideos(rest).catch(() => new Map<string, ContentKind>());
+    for (const [id, kind] of asked) map.set(id, kind);
+  }
+  return map;
+}
+
 /* ------------------------------------------------------------------ analytics */
 
 async function loadAnalytics(token: string, channel: { id: string; title: string }): Promise<AnalyticsCore | null> {
@@ -135,42 +201,44 @@ async function loadAnalytics(token: string, channel: { id: string; title: string
   const win28 = { startDate: dayStr(addDays(end, -27)), endDate: dayStr(end) };
   const win365 = { startDate: dayStr(addDays(end, -364)), endDate: dayStr(end) };
 
-  const [daily, content28, content365, countries, ageRows, videoRows, chan] = await Promise.all([
+  const [daily, types28, types365, perVideoRows, countries, ageRows, chan] = await Promise.all([
     query(token, {
       ...win28,
       dimensions: "day",
       metrics: "views,estimatedMinutesWatched,subscribersGained,subscribersLost",
       sort: "day",
     }),
-    query(token, { ...win28, dimensions: "creatorContentType", metrics: "views,estimatedMinutesWatched" }),
-    query(token, { ...win365, dimensions: "creatorContentType", metrics: "views,estimatedMinutesWatched" }),
-    query(token, { ...win28, dimensions: "country", metrics: "views,estimatedMinutesWatched", sort: "-views", maxResults: "10" }),
-    query(token, { ...win28, dimensions: "ageGroup,gender", metrics: "viewerPercentage" }),
-    query(token, {
+    // `queryOr` here: a refused split is null, not an empty answer.
+    queryOr(token, { ...win28, dimensions: "creatorContentType", metrics: "views,estimatedMinutesWatched" }),
+    queryOr(token, { ...win365, dimensions: "creatorContentType", metrics: "views,estimatedMinutesWatched" }),
+    // Every video of the 28 days: the split is rebuilt from these when the channel-wide
+    // answer names no type, and each row in the list gets its own type from them.
+    queryOr(token, {
       ...win28,
       dimensions: "video",
       metrics: "views,estimatedMinutesWatched,averageViewDuration",
       sort: "-views",
-      maxResults: "8",
+      maxResults: "200",
     }),
+    query(token, { ...win28, dimensions: "country", metrics: "views,estimatedMinutesWatched", sort: "-views", maxResults: "10" }),
+    query(token, { ...win28, dimensions: "ageGroup,gender", metrics: "viewerPercentage" }),
     apiGet<{ items?: { id?: string; snippet?: { title?: string }; statistics?: { subscriberCount?: string; hiddenSubscriberCount?: boolean } }[] }>(
       `${API}/channels?part=snippet,statistics&mine=true`,
       token,
     ),
   ]);
 
+  const perVideo = perVideoRows ?? [];
+  const videoRows = perVideo.slice(0, 8);
+
   // No daily rows and no videos: the channel exists but has nothing to show yet.
   if (daily.length === 0 && videoRows.length === 0) return null;
 
-  const hoursOf = (list: Record<string, string | number>[], long: boolean) =>
-    list
-      .filter((r) => (String(r.creatorContentType) === "SHORTS") !== long)
-      .reduce((sum, r) => sum + n(r.estimatedMinutesWatched) / 60, 0);
+  // Short or long-form per video, from YouTube's own answer (length only as the last resort).
+  const kinds = await videoKinds(perVideo.map((r) => String(r.video)));
 
-  const viewsOf = (list: Record<string, string | number>[], long: boolean) =>
-    list
-      .filter((r) => (String(r.creatorContentType) === "SHORTS") !== long)
-      .reduce((sum, r) => sum + n(r.views), 0);
+  const hoursOfRows = (rows: Record<string, string | number>[]) =>
+    rows.reduce((sum, r) => sum + n(r.estimatedMinutesWatched) / 60, 0);
 
   const days: LogDay[] = daily.map((r) => ({
     date: String(r.day),
@@ -180,10 +248,24 @@ async function loadAnalytics(token: string, channel: { id: string; title: string
     subscribers: null,
   }));
 
+  const rows28 = types28 ?? [];
+  const rows365 = types365 ?? [];
+  const long28 = rows28.filter((r) => kindFromContentType(r.creatorContentType) === "long");
+  const long365 = rows365.filter((r) => kindFromContentType(r.creatorContentType) === "long");
+
+  // Null when YouTube named no long-form row: the cards say so instead of showing the total
+  // as if it were the long-form number.
+  const hoursLong28 = long28.length ? hoursOfRows(long28) : null;
+  const hours12All = rows365.length ? hoursOfRows(rows365) : null;
+  const hours12Long = long365.length ? hoursOfRows(long365) : null;
+
+  // The 28-day split: the channel-wide answer, else the same question asked per video.
+  const split = chooseSplit(
+    splitFromContentTypes(rows28.map((r) => ({ type: String(r.creatorContentType ?? ""), views: n(r.views) }))),
+    splitFromVideos(perVideo.map((r) => ({ kind: kinds.get(String(r.video)) ?? null, views: n(r.views) }))),
+  );
+
   const hours28 = days.reduce((s, d) => s + d.hours, 0);
-  const hoursLong28 = content28.length ? hoursOf(content28, true) : null;
-  const hours12All = content365.length ? hoursOf(content365, true) + hoursOf(content365, false) : null;
-  const hours12Long = content365.length ? hoursOf(content365, true) : null;
   const longShare = hoursLong28 !== null && hours28 > 0 ? hoursLong28 / hours28 : null;
 
   const subsRaw = chan?.items?.[0]?.statistics;
@@ -215,10 +297,11 @@ async function loadAnalytics(token: string, channel: { id: string; title: string
     const titles: Record<string, string> = {};
     meta?.items?.forEach((item) => (titles[item.id] = item.snippet?.title ?? item.id));
     for (const r of videoRows) {
-      const avgSec = n(r.averageViewDuration);
       videos.push({
         title: titles[String(r.video)] || String(r.video),
-        kind: avgSec > 0 && avgSec < 65 ? "short" : "long",
+        // YouTube's own type, never «average view under 65 seconds»: a 2-minute Short
+        // watched for 70 seconds is still a Short.
+        kind: kinds.get(String(r.video)) ?? "other",
         views: n(r.views),
         note: `${Math.round(n(r.estimatedMinutesWatched) / 60)} ساعة مشاهدة`,
       });
@@ -278,8 +361,8 @@ async function loadAnalytics(token: string, channel: { id: string; title: string
     hours28,
     hoursLong28,
     views48: days.slice(-2).reduce((s, d) => s + d.views, 0),
-    shortsViews: content28.length ? viewsOf(content28, false) : null,
-    longViews: content28.length ? viewsOf(content28, true) : null,
+    shortsViews: split ? split.shorts : null,
+    longViews: split ? split.long : null,
     longCtr: null,
     updatedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
   };
