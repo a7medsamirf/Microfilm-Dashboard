@@ -3,6 +3,8 @@ import type { OutlierVideo } from "@/lib/vidiq";
 import { getChannelUploads, resolveChannelId, ytConfigured, ytMocked } from "@/lib/youtube";
 import { readTracked } from "@/lib/competitors";
 import { getDashboard } from "@/lib/home-data";
+import { currentSession } from "@/lib/access";
+import { SignInRequired } from "@/components/signin-required";
 
 /** Uploads read per channel. 60 costs 2 playlist pages + 2 videos.list pages (~4 quota units). */
 const PER_CHANNEL = 60;
@@ -26,6 +28,8 @@ const lean = (v: {
 });
 
 export default async function OutliersPage() {
+  // A screen without a session shows the way in, never his data.
+  if (!(await currentSession())) return <SignInRequired />;
   const configured = ytConfigured();
 
   if (configured) {

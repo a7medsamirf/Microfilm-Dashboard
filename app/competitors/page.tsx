@@ -2,6 +2,8 @@ import { CompetitorsPage, type LiveCompetitor } from "@/components/vidiq/competi
 import { TrackedCompetitors } from "@/components/vidiq/tracked-competitors";
 import { readTracked } from "@/lib/competitors";
 import { getChannelStats, getChannelUploads, getChannels, ytConfigured, ytMocked } from "@/lib/youtube";
+import { currentSession } from "@/lib/access";
+import { SignInRequired } from "@/components/signin-required";
 
 /**
  * Competitors come from the list he adds himself and nowhere else: the sheet's
@@ -9,6 +11,8 @@ import { getChannelStats, getChannelUploads, getChannels, ytConfigured, ytMocked
  * of being shown with zeros.
  */
 export default async function Page() {
+  // A screen without a session shows the way in, never his data.
+  if (!(await currentSession())) return <SignInRequired />;
   const configured = ytConfigured();
   const { channels } = await readTracked();
 

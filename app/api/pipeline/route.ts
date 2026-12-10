@@ -9,6 +9,7 @@ import {
   type PipelineCard,
   type PipelineDoc,
 } from "@/lib/pipeline";
+import { currentSession, unauthorized } from "@/lib/access";
 
 /**
  * The pipeline cards. One GET to read them, one POST that takes an action
@@ -26,11 +27,17 @@ async function load(): Promise<{ doc: PipelineDoc; store: "kv" | "file" | "memor
 }
 
 export async function GET() {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   const { doc, store } = await load();
   return NextResponse.json({ ...doc, store }, { headers: { "cache-control": "no-store" } });
 }
 
 export async function POST(req: NextRequest) {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ error: "bad_body" }, { status: 400 });
 

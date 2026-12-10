@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { currentSession, unauthorized } from "@/lib/access";
 
 /**
  * Saves one video's thumbnail as a file.
@@ -27,6 +28,9 @@ function fileNames(title: string, id: string) {
 }
 
 export async function GET(req: Request) {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   const url = new URL(req.url);
   const id = (url.searchParams.get("id") ?? "").trim();
   const title = url.searchParams.get("title") ?? "";

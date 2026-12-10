@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSplitState } from "@/lib/analytics-extra";
 import { toVideoStatsDays } from "@/lib/video-table";
+import { currentSession, unauthorized } from "@/lib/access";
 
 /** Owner-only: Shorts and long-form side by side, straight from creatorContentType. */
 export async function GET(req: Request) {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   const days = toVideoStatsDays(new URL(req.url).searchParams.get("days"));
   const state = await getSplitState(days);
   if (state.kind === "setup") {

@@ -1,50 +1,59 @@
 /**
  * "The five biggest videos about this film", for the keyword page's film mode.
  *
- * One search ordered by view count, then the results are filtered to the ones that
- * actually name the film: a video that merely shares a word with the query is dropped.
+ * A film is searched more than once. His own query runs first, unchanged, and then the
+ * film's Arabic spellings run in the same sentence ("ملخص فيلم Resident Evil 2026" and
+ * "ملخص فيلم ريزيدنت ايفل 2026"): Arabic channels write the name in Arabic, so a single
+ * Latin search never asks for their titles at all. The answers are merged, a video found
+ * twice is kept once, and every result is then matched on its title, its description and
+ * its tags instead of the title alone.
+ *
  * The survivors are split into long-form and Shorts with the same type source the rest of
  * the keyword page uses (YouTube's own /shorts routing, then the length rule), and each
- * list is cut to its own top five by views.
+ * list is cut to its own top five by views, highest first.
  *
- * The answer is cached for a day, in memory and in KV, because a search costs 100 of the
- * 10,000 daily quota units.
+ * The answer is cached for a day, in memory and in KV, because each search costs 100 of
+ * the 10,000 daily quota units.
  */
 
 import { createHash } from "node:crypto";
-import { filmKeys } from "./archive";
+import { filmQueryPlan, matchFilm, type FilmField, type FilmQueryPlan } from "./film-match";
 import { kvCommand } from "./keyword-cache";
-import { ageDays, normArabic, splitByTitleLanguage } from "./vidiq";
+import { ageDays, hashtagsOf, splitByTitleLanguage, viewsPerDay, type KeywordVideo } from "./vidiq";
 import type { YtChannel, YtVideo } from "./youtube";
 
 export const FILM_TOP_LIMIT = 5;
 export const FILM_TOP_MAX = 50;
+/** His query plus one Arabic spelling: each search costs 100 quota units. */
+export const FILM_QUERY_LIMIT = 2;
 export const FILM_CACHE_HOURS = 24;
+/** Bumped when the answer gains a field, so a cached copy cannot render half-empty. */
+const FILM_CACHE_VERSION = 2;
 const TTL_MS = FILM_CACHE_HOURS * 3600_000;
 
-export interface FilmTopRow {
-  id: string;
-  title: string;
-  channelId: string;
-  channelTitle: string;
-  subscribers: number | null;
-  views: number;
-  publishedAt: string;
-  ageDays: number;
-  thumbnail: string;
-  durationSec: number;
-  kind: "short" | "long" | null;
-}
+/**
+ * A film result, in the shape the keyword page's result card already renders, plus the
+ * field that carried the film's name so the row can say why it is here.
+ */
+export type FilmTopRow = KeywordVideo & { ageDays: number; matched: FilmField };
 
 export interface FilmTopResult {
   query: string;
+  /** Every query sent to YouTube, in order: his own first. */
+  queries: string[];
+  /** Every spelling a result was allowed to match on. */
+  names: string[];
   long: FilmTopRow[];
   short: FilmTopRow[];
-  /** Videos YouTube returned for the search. */
+  /** Results YouTube returned across all the queries, duplicates included. */
   considered: number;
-  /** Of those, the ones that name the film. */
+  /** How many distinct videos that is. */
+  unique: number;
+  /** Videos whose title, description or tags name the film. */
   matched: number;
-  /** Results left out because the title does not name the film. */
+  /** Which field carried the name. A video counts once, in the first field that had it. */
+  matchedBy: Record<FilmField, number>;
+  /** Arabic-titled results that name the film nowhere. */
   dropped: number;
   /** Results left out because the title is not Arabic: a French recap is no use here. */
   foreign: number;
@@ -52,102 +61,104 @@ export interface FilmTopResult {
   savedAt: string;
 }
 
-/** Arabic words that describe a recap rather than name a film. */
-const GENERIC_AR = new Set([
-  "ملخص",
-  "ملخصات",
-  "فيلم",
-  "افلام",
-  "أفلام",
-  "شرح",
-  "نهاية",
-  "قصة",
-  "كامل",
-  "كاملة",
-  "بالعربي",
-  "مترجم",
-  "جديد",
-  "الجديد",
-  "من",
-  "عن",
-  "في",
-  "على",
-  "كل",
-  "احسن",
-  "أحسن",
-]);
-
-/**
- * Is this video about the film in the query?
- *
- * A Latin film name (how his titles spell it) has to appear in the title, allowing one
- * side to sit inside the other ("Substance" inside "The Substance"). An Arabic-only query
- * falls back to its distinctive words, all of which have to be in the title.
- */
-export function aboutFilm(title: string, query: string): boolean {
-  const queryKeys = filmKeys(query);
-  if (queryKeys.length > 0) {
-    const titleKeys = filmKeys(title);
-    return queryKeys.some((key) =>
-      titleKeys.some((candidate) => candidate === key || candidate.includes(key) || key.includes(candidate)),
-    );
-  }
-  const tokens = normArabic(query)
-    .split(" ")
-    .filter((token) => token.length >= 3 && !GENERIC_AR.has(token));
-  const haystack = normArabic(title);
-  if (tokens.length === 0) {
-    const full = normArabic(query);
-    return full.length > 0 && haystack.includes(full);
-  }
-  return tokens.every((token) => haystack.includes(token));
+/** How much a copy of the same video knows: tags and description are what the match reads. */
+function fullness(video: YtVideo): number {
+  return (
+    (video.tags?.length ?? 0) +
+    (video.description ? 1 : 0) +
+    (video.durationSec > 0 ? 1 : 0) +
+    (video.views > 0 ? 1 : 0)
+  );
 }
 
 /**
- * Filter to the videos that name the film, then take the top five by views of each kind.
+ * The answers to every query as one list: a video that two queries both found is kept
+ * once, in its fullest form, because the same video can come back with its tags missing.
+ */
+export function mergeFilmResults(groups: YtVideo[][]): { videos: YtVideo[]; considered: number; unique: number } {
+  const byId = new Map<string, YtVideo>();
+  let considered = 0;
+  for (const group of groups) {
+    considered += group.length;
+    for (const video of group) {
+      if (!video.id) continue;
+      const seen = byId.get(video.id);
+      if (!seen || fullness(video) > fullness(seen)) byId.set(video.id, video);
+    }
+  }
+  const videos = [...byId.values()];
+  return { videos, considered, unique: videos.length };
+}
+
+/**
+ * Match, split into long-form and Shorts, sort by views, cut to five each.
+ *
  * `kinds` is YouTube's own answer per video id; anything it did not answer for falls back
  * to the length rule, and the result says which rule produced the split.
  */
 export function rankFilmTop(
   videos: YtVideo[],
-  query: string,
-  channels: YtChannel[] = [],
-  kinds?: Map<string, "short" | "long">,
-  now = Date.now(),
+  plan: FilmQueryPlan,
+  opts: {
+    considered?: number;
+    unique?: number;
+    channels?: YtChannel[];
+    kinds?: Map<string, "short" | "long">;
+    now?: number;
+  } = {},
 ): FilmTopResult {
-  const subsById = new Map(channels.map((channel) => [channel.id, channel.subscribers]));
+  const now = opts.now ?? Date.now();
+  const considered = opts.considered ?? videos.length;
+  const unique = opts.unique ?? videos.length;
+  const subsById = new Map((opts.channels ?? []).map((channel) => [channel.id, channel.subscribers]));
+  const kinds = opts.kinds;
   // His audience is Arabic, so a result that is not is left out before the film check.
   const { arabic, foreign } = splitByTitleLanguage(videos);
-  const matched = arabic.filter((video) => video.id && aboutFilm(video.title, query));
-  const fromYouTube = matched.length > 0 && matched.every((video) => kinds?.has(video.id));
+
+  const matchedBy: Record<FilmField, number> = { title: 0, description: 0, tags: 0 };
+  const matched: Array<{ video: YtVideo; field: FilmField }> = [];
+  for (const video of arabic) {
+    const field = matchFilm({ title: video.title, description: video.description, tags: video.tags }, plan.names);
+    if (!field) continue;
+    matchedBy[field] += 1;
+    matched.push({ video, field });
+  }
+
+  // One rule for the whole list: YouTube's own type when it answered for every video,
+  // otherwise the length rule for all of them (a Short can run to 3 minutes).
+  const fromYouTube = matched.length > 0 && matched.every(({ video }) => kinds?.has(video.id));
   const kindSource: "youtube" | "duration" = fromYouTube ? "youtube" : "duration";
   const kindOf = (video: YtVideo): "short" | "long" | null => {
     if (fromYouTube) return kinds?.get(video.id) ?? null;
     if (video.durationSec > 0) return video.durationSec <= 180 ? "short" : "long";
     return null;
   };
-  const rows: FilmTopRow[] = matched.map((video) => ({
-    id: video.id,
-    title: video.title,
-    channelId: video.channelId,
-    channelTitle: video.channelTitle,
-    subscribers: subsById.get(video.channelId) ?? null,
-    views: video.views,
-    publishedAt: video.publishedAt,
-    ageDays: Math.round(ageDays(video.publishedAt, now)),
-    thumbnail: video.thumbnail,
-    durationSec: video.durationSec,
+
+  const rows: FilmTopRow[] = matched.map(({ video, field }) => ({
+    ...video,
     kind: kindOf(video),
+    matched: field,
+    viewsPerDay: Math.round(viewsPerDay(video, now)),
+    subs: subsById.get(video.channelId) ?? null,
+    hashtags: hashtagsOf(video),
+    topics: video.topics ?? [],
+    ageDays: Math.round(ageDays(video.publishedAt, now)),
   }));
+
   const byViews = (a: FilmTopRow, b: FilmTopRow) => b.views - a.views;
   const longs = rows.filter((row) => row.kind !== "short").sort(byViews);
   const shorts = rows.filter((row) => row.kind === "short").sort(byViews);
+
   return {
-    query,
+    query: plan.query,
+    queries: plan.queries,
+    names: plan.names,
     long: longs.slice(0, FILM_TOP_LIMIT),
     short: shorts.slice(0, FILM_TOP_LIMIT),
-    considered: videos.length,
+    considered,
+    unique,
     matched: rows.length,
+    matchedBy,
     dropped: arabic.length - rows.length,
     foreign: foreign.length,
     kindSource,
@@ -155,13 +166,18 @@ export function rankFilmTop(
   };
 }
 
+/** The queries and names one lookup uses. Exported so the route and the checks agree. */
+export function filmPlan(query: string): FilmQueryPlan {
+  return filmQueryPlan(query, FILM_QUERY_LIMIT);
+}
+
 /* ------------------------------------------------------------------ cache */
 
 const memory = new Map<string, { at: number; value: FilmTopResult }>();
 
 export function filmCacheKey(query: string): string {
-  const hash = createHash("sha1").update(normArabic(query)).digest("hex").slice(0, 24);
-  return `film:v1:${hash}`;
+  const hash = createHash("sha1").update(query.trim().toLowerCase()).digest("hex").slice(0, 24);
+  return `film:v${FILM_CACHE_VERSION}:${hash}`;
 }
 
 export async function readFilmCache(query: string): Promise<{ value: FilmTopResult; source: "memory" | "kv" } | null> {
@@ -174,6 +190,7 @@ export async function readFilmCache(query: string): Promise<{ value: FilmTopResu
   try {
     const value = JSON.parse(raw) as FilmTopResult;
     if (!value || !Array.isArray(value.long) || !Array.isArray(value.short)) return null;
+    if (!Array.isArray(value.queries) || !value.matchedBy) return null;
     memory.set(key, { at: Date.now(), value });
     return { value, source: "kv" };
   } catch {

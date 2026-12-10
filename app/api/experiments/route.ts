@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { readDoc, writeDoc } from "@/lib/store";
 import { buildPatterns, newExperiment, type Experiment, type ExperimentsDoc } from "@/lib/experiments";
+import { currentSession, unauthorized } from "@/lib/access";
 
 /**
  * The A/B log. GET returns the tests plus the patterns computed from them, POST takes
@@ -18,6 +19,9 @@ async function load(): Promise<{ doc: ExperimentsDoc; store: "kv" | "file" | "me
 }
 
 export async function GET() {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   const { doc, store } = await load();
   return NextResponse.json(
     { tests: doc.tests, patterns: buildPatterns(doc.tests), store },
@@ -26,6 +30,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ error: "bad_body" }, { status: 400 });
 

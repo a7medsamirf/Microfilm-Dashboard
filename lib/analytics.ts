@@ -30,6 +30,7 @@ import type { LogDay } from "@/lib/log-store";
 import type { ChannelMetrics, ThresholdRow, VideoRow } from "@/lib/types";
 import { classifyVideos } from "@/lib/video-kind";
 import { getVideos, ytConfigured } from "@/lib/youtube";
+import { currentSession } from "@/lib/access";
 
 const ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports";
 const API = "https://www.googleapis.com/youtube/v3";
@@ -473,6 +474,12 @@ export interface AnalyticsAnswer {
 /** This channel's numbers right now: cached answer, else one Analytics batch. */
 export async function getAnalyticsCore(channel: { id: string; title: string }): Promise<AnalyticsAnswer> {
   if (!channel?.id) return { core: null, reason: "no_token", cached: false };
+
+  // His numbers answer only to a session. Checked before the cache, so a visitor with no
+  // session cannot read yesterday's copy either: the stored answer is a speed-up for the
+  // owner, never a public snapshot.
+  const session = await currentSession();
+  if (!session) return { core: null, reason: "no_token", cached: false };
 
   const cached = await readCache(channel.id);
   if (cached) return { core: cached, reason: null, cached: true };

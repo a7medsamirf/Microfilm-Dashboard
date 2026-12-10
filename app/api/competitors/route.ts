@@ -10,6 +10,7 @@ import {
 } from "@/lib/competitors";
 import { getChannels, resolveChannelId, ytConfigured, ytMocked } from "@/lib/youtube";
 import { handleChannelId } from "@/lib/own-channel";
+import { currentSession, unauthorized } from "@/lib/access";
 
 /**
  * The competitor channels he added himself. The list of ids is stored; the numbers are
@@ -19,6 +20,9 @@ import { handleChannelId } from "@/lib/own-channel";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   const { channels, store } = await readTracked();
   const rows = await buildCompetitorRows(channels);
   return NextResponse.json(
@@ -28,6 +32,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ error: "bad_body" }, { status: 400 });
   const action = String(body.action ?? "");

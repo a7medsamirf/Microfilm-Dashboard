@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { scoreVideoSeo, videoToSeoInput } from "@/lib/vidiq";
 import { getVideos, ytConfigured } from "@/lib/youtube";
+import { currentSession, unauthorized } from "@/lib/access";
 
 /** Accepts a bare id, a watch URL, a youtu.be link or a /shorts/ URL. */
 function extractVideoId(raw: string): string | null {
@@ -20,6 +21,9 @@ function extractVideoId(raw: string): string | null {
 }
 
 export async function GET(req: NextRequest) {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   if (!ytConfigured()) {
     return NextResponse.json({ configured: false });
   }

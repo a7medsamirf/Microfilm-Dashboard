@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, Download, RefreshCw, Search, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { useArchive } from "@/components/vidiq/use-archive";
 import { AddToPipeline } from "@/components/vidiq/add-to-pipeline";
 import type { ArchiveHit } from "@/lib/archive";
 import type { FilmTopResult, FilmTopRow } from "@/lib/film-top";
+import type { FilmField } from "@/lib/film-match";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtCompact, fmtNumber } from "@/lib/format";
 import { median, type KeywordAnalysis, type KeywordVideo, type OwnKeywordMatch, type TagStat } from "@/lib/vidiq";
@@ -36,11 +37,15 @@ export function KeywordsTool({ configured, suggestions }: { configured: boolean;
           <TabsTrigger value="film">{t("kw.mode.film")}</TabsTrigger>
         </TabsList>
       </Tabs>
-      {mode === "film" ? (
-        <FilmTop configured={configured} />
-      ) : (
+      {/* Both tools stay mounted and the inactive one is hidden: a result he already has
+          survives a switch to the other tab, and switching back shows it again without a
+          second search. Only a new search replaces it. */}
+      <div className={mode === "analysis" ? "" : "hidden"}>
         <KeywordAnalysis configured={configured} suggestions={suggestions} />
-      )}
+      </div>
+      <div className={mode === "film" ? "" : "hidden"}>
+        <FilmTop configured={configured} />
+      </div>
     </div>
   );
 }
@@ -535,7 +540,18 @@ function ResultsTabs({
   );
 }
 
-function ResultCard({ video, hit, unknown }: { video: KeywordVideo; hit: ArchiveHit | null; unknown: boolean }) {
+function ResultCard({
+  video,
+  hit,
+  unknown,
+  badge,
+}: {
+  video: KeywordVideo;
+  hit: ArchiveHit | null;
+  unknown: boolean;
+  /** An extra chip for a card that needs to say why it is here (the film lookup does). */
+  badge?: ReactNode;
+}) {
   const { lang, t } = usePrefs();
   const { copied, copy } = useCopy();
   const [open, setOpen] = useState(false);
@@ -580,6 +596,7 @@ function ResultCard({ video, hit, unknown }: { video: KeywordVideo; hit: Archive
               </a>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <CoverBadge hit={hit} unknown={unknown} />
+                {badge}
                 <span className="text-muted-foreground truncate text-[11px]" dir="auto">
                   {video.channelTitle} · {video.subs === null ? "—" : fmtCompact(video.subs, lang)} {t("kw.table.subs")}
                 </span>
@@ -598,61 +615,66 @@ function ResultCard({ video, hit, unknown }: { video: KeywordVideo; hit: Archive
           </div>
 
           {tags.length ? (
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-muted-foreground text-[10px] font-bold">{t("kw.tags")}</span>
-                {shownTags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="bg-muted rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
-                    dir="auto"
-                  >
-                    {tag}
-                  </span>
-                ))}
-                {tags.length > 6 ? (
-                  <button
-                    type="button"
-                    onClick={() => setOpen((v) => !v)}
-                    className="text-brand inline-flex items-center gap-0.5 text-[10px] font-bold"
-                  >
-                    {open ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
-                    {open ? t("kw.less") : t("kw.more", { n: tags.length - 6 })}
-                  </button>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" variant="ghost" className="h-7 px-2 text-[10px]" onClick={() => void copy(tags.join(", "), "tags")}>
-                  {copied === "tags" ? <Check className="size-3" /> : <Copy className="size-3" />}
-                  {copied === "tags" ? t("kw.copied") : t("kw.copyTags")}
-                </Button>
-                {video.hashtags.length ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-[10px]"
-                    onClick={() => void copy(video.hashtags.join(" "), "hash")}
-                  >
-                    {copied === "hash" ? <Check className="size-3" /> : <Copy className="size-3" />}
-                    {copied === "hash" ? t("kw.copied") : t("kw.copyHashtags")}
-                  </Button>
-                ) : null}
-                {video.description ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-[10px]"
-                    onClick={() => void copy(video.description ?? "", "desc")}
-                  >
-                    {copied === "desc" ? <Check className="size-3" /> : <Copy className="size-3" />}
-                    {copied === "desc" ? t("kw.copied") : t("kw.copyDesc")}
-                  </Button>
-                ) : null}
-              </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-muted-foreground text-[10px] font-bold">{t("kw.tags")}</span>
+              {shownTags.map((tag) => (
+                <span
+                  key={tag}
+                  className="bg-muted rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
+                  dir="auto"
+                >
+                  {tag}
+                </span>
+              ))}
+              {tags.length > 6 ? (
+                <button
+                  type="button"
+                  onClick={() => setOpen((v) => !v)}
+                  className="text-brand inline-flex items-center gap-0.5 text-[10px] font-bold"
+                >
+                  {open ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                  {open ? t("kw.less") : t("kw.more", { n: tags.length - 6 })}
+                </button>
+              ) : null}
             </div>
           ) : (
             <p className="text-muted-foreground text-[10px]">{t("kw.noTags")}</p>
           )}
+
+          {/* Each copy button stands on its own: a video can carry a description without
+              tags, and the description is what he pastes into his own upload. */}
+          {tags.length || video.hashtags.length || video.description ? (
+            <div className="flex flex-wrap gap-1.5">
+              {tags.length ? (
+                <Button size="sm" variant="ghost" className="h-7 px-2 text-[10px]" onClick={() => void copy(tags.join(", "), "tags")}>
+                  {copied === "tags" ? <Check className="size-3" /> : <Copy className="size-3" />}
+                  {copied === "tags" ? t("kw.copied") : t("kw.copyTags")}
+                </Button>
+              ) : null}
+              {video.hashtags.length ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-[10px]"
+                  onClick={() => void copy(video.hashtags.join(" "), "hash")}
+                >
+                  {copied === "hash" ? <Check className="size-3" /> : <Copy className="size-3" />}
+                  {copied === "hash" ? t("kw.copied") : t("kw.copyHashtags")}
+                </Button>
+              ) : null}
+              {video.description ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-[10px]"
+                  onClick={() => void copy(video.description ?? "", "desc")}
+                >
+                  {copied === "desc" ? <Check className="size-3" /> : <Copy className="size-3" />}
+                  {copied === "desc" ? t("kw.copied") : t("kw.copyDesc")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           {video.hashtags.length ? (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -816,13 +838,17 @@ function OwnFallback({ own }: { own: OwnKeywordMatch }) {
 /* ------------------------------------------------------------ film lookup */
 
 /**
- * "What are the five biggest videos about this film?" — one search ordered by views, then
- * filtered to the videos whose title actually carries the film's name. Long-form and Shorts
- * are separate lists with their own top five, long-form first, because that is how the rest
- * of this page already splits them.
+ * "What are the five biggest videos about this film?" — his query plus the film's Arabic
+ * spelling, every answer merged and matched on the title, the description and the tags.
+ * Long-form and Shorts are separate lists with their own top five, long-form first, and
+ * every list is ordered by views, highest first, because that is how the rest of this page
+ * already splits them. Each row is the same card the word analysis shows, so the copy
+ * buttons, the hashtag and tag chips and the YouTube topic line are all there.
  */
 function FilmTop({ configured }: { configured: boolean }) {
   const { t } = usePrefs();
+  // The same archive the analysis tab uses, so a film row can say "عندك" or "جديد".
+  const { cover, unknown: archiveUnknown } = useArchive();
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<FilmTopResult | null>(null);
@@ -927,18 +953,38 @@ function FilmTop({ configured }: { configured: boolean }) {
       {result ? (
         <div className="space-y-3">
           {info ? <CacheLine info={info} /> : null}
-          <FilmTopLists result={result} />
+          <FilmTopLists result={result} cover={cover} unknown={archiveUnknown} />
         </div>
       ) : null}
     </div>
   );
 }
 
+/** Which field carried the film's name, so a row that matched outside the title says so. */
+function FilmFieldBadge({ field }: { field: FilmField }) {
+  const { t } = usePrefs();
+  return (
+    <span className="border-border text-muted-foreground rounded-md border px-1.5 py-0.5 text-[10px] font-semibold">
+      {t(field === "title" ? "kw.film.field.title" : field === "description" ? "kw.film.field.description" : "kw.film.field.tags")}
+    </span>
+  );
+}
+
 /** The two lists, each with its own count, its own top five and its own empty line. */
-function FilmTopLists({ result }: { result: FilmTopResult }) {
+function FilmTopLists({
+  result,
+  cover,
+  unknown,
+}: {
+  result: FilmTopResult;
+  cover: (title: string, tags?: string[]) => ArchiveHit | null;
+  unknown: boolean;
+}) {
   const { t, lang } = usePrefs();
   const [tab, setTab] = useState<"long" | "short">("long");
   const list = tab === "long" ? result.long : result.short;
+  // The extra spellings that were searched, without his own query.
+  const extra = result.queries.slice(1);
 
   return (
     <div className="space-y-3">
@@ -946,9 +992,23 @@ function FilmTopLists({ result }: { result: FilmTopResult }) {
         {t("kw.film.result", { n: fmtNumber(result.matched, lang), q: result.query })}
       </p>
 
+      {extra.length ? (
+        <p className="text-muted-foreground text-[11px]">{t("kw.film.queries", { q: extra.join(" · ") })}</p>
+      ) : null}
+
+      {result.matched > 0 ? (
+        <p className="text-muted-foreground text-[11px]">
+          {t("kw.film.matchedBy", {
+            t: fmtNumber(result.matchedBy.title, lang),
+            d: fmtNumber(result.matchedBy.description, lang),
+            g: fmtNumber(result.matchedBy.tags, lang),
+          })}
+        </p>
+      ) : null}
+
       {result.matched > 0 && result.matched < 5 ? (
         <p className="text-warning text-[11px] font-semibold">
-          {t("kw.film.fewer", { n: fmtNumber(result.matched, lang), m: fmtNumber(result.considered, lang) })}
+          {t("kw.film.fewer", { n: fmtNumber(result.matched, lang), m: fmtNumber(result.unique, lang) })}
         </p>
       ) : null}
 
@@ -983,9 +1043,15 @@ function FilmTopLists({ result }: { result: FilmTopResult }) {
       </div>
 
       {list.length ? (
-        <div className="space-y-2">
-          {list.map((row, index) => (
-            <FilmTopCard key={row.id} row={row} rank={index + 1} />
+        <div className="space-y-3">
+          {list.map((row) => (
+            <ResultCard
+              key={row.id}
+              video={row}
+              hit={cover(row.title, row.tags)}
+              unknown={unknown}
+              badge={<FilmFieldBadge field={row.matched} />}
+            />
           ))}
         </div>
       ) : (
@@ -994,48 +1060,5 @@ function FilmTopLists({ result }: { result: FilmTopResult }) {
         </p>
       )}
     </div>
-  );
-}
-
-/** One row: thumbnail, title, the channel, the views and the video's age. */
-function FilmTopCard({ row, rank }: { row: FilmTopRow; rank: number }) {
-  const { t, lang } = usePrefs();
-  return (
-    <Card>
-      <CardContent className="flex items-center gap-3 p-3">
-        <span className="bg-brand/12 text-brand grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-extrabold">
-          {fmtNumber(rank, lang)}
-        </span>
-        <a href={`https://www.youtube.com/watch?v=${row.id}`} target="_blank" rel="noreferrer" className="w-24 shrink-0">
-          <VideoThumb id={row.id} title={row.title} thumbnail={row.thumbnail} />
-        </a>
-        <div className="min-w-0 flex-1">
-          <a
-            href={`https://www.youtube.com/watch?v=${row.id}`}
-            target="_blank"
-            rel="noreferrer"
-            className="hover:text-brand block truncate text-xs font-extrabold"
-            dir="auto"
-            title={row.title}
-          >
-            {row.title}
-          </a>
-          <p className="text-muted-foreground mt-0.5 truncate text-[11px]" dir="auto">
-            {row.channelTitle}
-            {row.subscribers === null ? "" : ` · ${fmtCompact(row.subscribers, lang)} ${t("kw.table.subs")}`}
-          </p>
-        </div>
-        <div className="flex shrink-0 gap-3 text-end">
-          <div>
-            <p className="text-xs font-extrabold tabular-nums">{fmtCompact(row.views, lang)}</p>
-            <p className="text-muted-foreground text-[10px]">{t("kw.film.views")}</p>
-          </div>
-          <div>
-            <p className="text-xs font-bold tabular-nums">{fmtNumber(row.ageDays, lang)}</p>
-            <p className="text-muted-foreground text-[10px]">{t("kw.film.days")}</p>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
   );
 }

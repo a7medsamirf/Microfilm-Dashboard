@@ -5,6 +5,7 @@
 import { gunzipSync } from "node:zlib";
 import { getSession, googleConfig, refreshAccessToken, refreshTokenFor, studioMock } from "@/lib/google-auth";
 import { parseDuration } from "@/lib/youtube";
+import { demoWithoutSession } from "@/lib/access";
 
 export interface DayRow {
   date: string;
@@ -955,10 +956,12 @@ export function mockReach(): ReachData {
 // ---------- entry point for the page ----------
 
 export async function getStudioState(): Promise<StudioState> {
+  // No session, no numbers: demo data stands in only in local development.
+  const session = await getSession().catch(() => null);
+  if (!session && !demoWithoutSession()) return { kind: "signin" };
   if (studioMock()) return { kind: "mock", data: mockStudio() };
   const cfg = googleConfig();
   if (!cfg.ready) return { kind: "setup", hasClient: cfg.hasClient, hasOwner: cfg.hasOwner };
-  const session = await getSession();
   if (!session) return { kind: "signin" };
   const rt = refreshTokenFor(session);
   if (!rt) return { kind: "error", code: "no_refresh", message: "no_refresh", email: session.email };

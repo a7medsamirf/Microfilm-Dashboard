@@ -9,9 +9,13 @@ import {
   vaultCookieOptions,
 } from "@/lib/accounts";
 import { newSessionValue, SESSION_COOKIE, sessionCookieOptions } from "@/lib/google-auth";
+import { currentSession, unauthorized } from "@/lib/access";
 
 /** Forget one account: its refresh token leaves the cookie with it. */
 export async function POST(req: Request) {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   const jar = await cookies();
   const vault = unsealVault(jar.get(ACCOUNTS_COOKIE)?.value);
   let email = "";

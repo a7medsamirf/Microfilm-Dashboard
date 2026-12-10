@@ -1,8 +1,12 @@
 import { AlertsBoard, type AlertItem } from "@/components/vidiq/alerts";
 import { ageDays, viewsPerDay } from "@/lib/vidiq";
 import { getTrendingNiche, ytConfigured } from "@/lib/youtube";
+import { currentSession } from "@/lib/access";
+import { SignInRequired } from "@/components/signin-required";
 
 export default async function AlertsPage() {
+  // A screen without a session shows the way in, never his data.
+  if (!(await currentSession())) return <SignInRequired />;
   const configured = ytConfigured();
   if (!configured) return <AlertsBoard configured={false} alerts={[]} />;
 

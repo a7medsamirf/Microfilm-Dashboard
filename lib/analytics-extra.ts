@@ -10,6 +10,7 @@
 import { getSession, googleConfig, refreshAccessToken, refreshTokenFor, studioMock } from "@/lib/google-auth";
 import { getRetention } from "@/lib/studio";
 import { loadVideoStats, mockVideoStats, type VideoStatRow } from "@/lib/video-table";
+import { demoWithoutSession } from "@/lib/access";
 
 const dayStr = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86400_000);
@@ -443,10 +444,12 @@ export type ActionsState =
   | { kind: "error"; code: string; message: string; email: string };
 
 export async function getActionsState(days: number): Promise<ActionsState> {
+  // No session, no numbers: demo data stands in only in local development.
+  const session = await getSession().catch(() => null);
+  if (!session && !demoWithoutSession()) return { kind: "signin" };
   if (studioMock()) return { kind: "mock", data: mockActions(days) };
   const cfg = googleConfig();
   if (!cfg.ready) return { kind: "setup", hasClient: cfg.hasClient, hasOwner: cfg.hasOwner };
-  const session = await getSession();
   if (!session) return { kind: "signin" };
   const rt = refreshTokenFor(session);
   if (!rt) return { kind: "error", code: "no_refresh", message: "no_refresh", email: session.email };
@@ -482,10 +485,12 @@ async function stateFor<T>(
   loader: Loader<T>,
   mockData: () => T,
 ): Promise<{ kind: "mock"; data: T } | { kind: "setup"; hasClient: boolean; hasOwner: boolean } | { kind: "signin" } | { kind: "ready"; data: T; email: string } | { kind: "error"; code: string; message: string; email: string }> {
+  // No session, no numbers: demo data stands in only in local development.
+  const session = await getSession().catch(() => null);
+  if (!session && !demoWithoutSession()) return { kind: "signin" };
   if (studioMock()) return { kind: "mock", data: mockData() };
   const cfg = googleConfig();
   if (!cfg.ready) return { kind: "setup", hasClient: cfg.hasClient, hasOwner: cfg.hasOwner };
-  const session = await getSession();
   if (!session) return { kind: "signin" };
   const rt = refreshTokenFor(session);
   if (!rt) return { kind: "error", code: "no_refresh", message: "no_refresh", email: session.email };

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession, refreshAccessToken, refreshTokenFor, studioMock } from "@/lib/google-auth";
+import { currentSession, unauthorized } from "@/lib/access";
 
 /**
  * Live reachability check for one integration, run on the server.
@@ -110,6 +111,9 @@ async function testGoogleApi(target: "analytics" | "reporting" | "reach"): Promi
 }
 
 export async function POST(req: Request) {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   const body = (await req.json().catch(() => ({}))) as { target?: string };
   const target = body.target;
   try {

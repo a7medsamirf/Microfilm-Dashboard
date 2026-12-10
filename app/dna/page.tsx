@@ -10,6 +10,8 @@ import {
   type YtError,
   type YtVideo,
 } from "@/lib/youtube";
+import { currentSession } from "@/lib/access";
+import { SignInRequired } from "@/components/signin-required";
 
 /**
  * Competitor DNA reads the last 50 uploads of every channel he tracks plus his own, all
@@ -34,6 +36,8 @@ function toDnaVideo(video: YtVideo): DnaVideo {
 }
 
 export default async function DnaPage() {
+  // A screen without a session shows the way in, never his data.
+  if (!(await currentSession())) return <SignInRequired />;
   const configured = ytConfigured();
   const { channels: tracked } = await readTracked();
 

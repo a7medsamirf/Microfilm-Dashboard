@@ -1,6 +1,8 @@
 import { OpportunitiesBoard, type OpportunitySource } from "@/components/vidiq/opportunities";
 import { buildOpportunities, sampleSummary, type OpportunitySeed } from "@/lib/opportunities";
 import { getChannels, searchVideosDetailed, ytConfigured, type YtError } from "@/lib/youtube";
+import { currentSession } from "@/lib/access";
+import { SignInRequired } from "@/components/signin-required";
 
 /**
  * The opportunity finder runs on YouTube searches and nothing else: a handful of niche
@@ -19,6 +21,8 @@ function nicheQueries(): string[] {
 }
 
 export default async function OpportunitiesPage() {
+  // A screen without a session shows the way in, never his data.
+  if (!(await currentSession())) return <SignInRequired />;
   const configured = ytConfigured();
   const seeds: OpportunitySeed[] = [];
   let error: YtError | null = null;

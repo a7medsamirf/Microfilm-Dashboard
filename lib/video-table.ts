@@ -8,6 +8,7 @@
 import { getSession, googleConfig, refreshAccessToken, refreshTokenFor, studioMock } from "@/lib/google-auth";
 import { getVideoInsight, loadReach, mockVideoInsight, type VideoInsight } from "@/lib/studio";
 import { getOwnUploads, parseDuration } from "@/lib/youtube";
+import { demoWithoutSession } from "@/lib/access";
 
 /** The periods the page offers. Anything else falls back to 28. */
 export const VIDEO_STATS_PERIODS = [7, 28, 90, 365] as const;
@@ -650,10 +651,12 @@ export type OneVideoState =
   | { kind: "error"; code: string; message: string; email: string };
 
 export async function getOneVideoState(days: number, videoId: string): Promise<OneVideoState> {
+  // No session, no numbers: demo data stands in only in local development.
+  const session = await getSession().catch(() => null);
+  if (!session && !demoWithoutSession()) return { kind: "signin" };
   if (studioMock()) return { kind: "mock", data: mockOneVideo(days, videoId) };
   const cfg = googleConfig();
   if (!cfg.ready) return { kind: "setup", hasClient: cfg.hasClient, hasOwner: cfg.hasOwner };
-  const session = await getSession();
   if (!session) return { kind: "signin" };
   const rt = refreshTokenFor(session);
   if (!rt) return { kind: "error", code: "no_refresh", message: "no_refresh", email: session.email };
@@ -674,10 +677,12 @@ export async function getOneVideoState(days: number, videoId: string): Promise<O
 // ---------- entry point for the list ----------
 
 export async function getVideoStatsState(days: number): Promise<VideoStatsState> {
+  // No session, no numbers: demo data stands in only in local development.
+  const session = await getSession().catch(() => null);
+  if (!session && !demoWithoutSession()) return { kind: "signin" };
   if (studioMock()) return { kind: "mock", data: mockVideoStats(days) };
   const cfg = googleConfig();
   if (!cfg.ready) return { kind: "setup", hasClient: cfg.hasClient, hasOwner: cfg.hasOwner };
-  const session = await getSession();
   if (!session) return { kind: "signin" };
   const rt = refreshTokenFor(session);
   if (!rt) return { kind: "error", code: "no_refresh", message: "no_refresh", email: session.email };

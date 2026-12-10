@@ -25,6 +25,7 @@ import {
   ytConfigured,
   type YtError,
 } from "@/lib/youtube";
+import { currentSession, unauthorized } from "@/lib/access";
 
 /**
  * One keyword analysis.
@@ -66,6 +67,9 @@ function withStatus(partial: KeywordResponse): KeywordResponse {
 }
 
 export async function GET(req: NextRequest) {
+  // Nothing about his data leaves this route without a session.
+  const session = await currentSession();
+  if (!session) return unauthorized();
   if (!ytConfigured()) {
     return NextResponse.json({ configured: false });
   }

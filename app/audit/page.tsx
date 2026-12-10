@@ -7,6 +7,8 @@ import {
   ytConfigured,
   type YtError,
 } from "@/lib/youtube";
+import { currentSession } from "@/lib/access";
+import { SignInRequired } from "@/components/signin-required";
 
 /**
  * One pass over the channel's own uploads, instead of one video at a time on the SEO page.
@@ -18,6 +20,8 @@ import {
 const MAX_UPLOADS = 200;
 
 export default async function AuditPage() {
+  // A screen without a session shows the way in, never his data.
+  if (!(await currentSession())) return <SignInRequired />;
   const configured = ytConfigured();
   let error: YtError | null = null;
   let summary = null;

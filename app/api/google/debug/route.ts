@@ -16,13 +16,15 @@ export async function GET(req: Request) {
       config: {
         hasClientIdAndSecret: cfg.hasClient,
         hasOwnerEmail: cfg.hasOwner,
-        ownerEmails: maskedOwners(),
+        // The owner addresses are only shown to a signed-in owner: this route has to stay
+        // reachable when a sign-in fails, so it gives the setup facts and nothing more.
+        ownerEmails: session ? maskedOwners() : [],
         redirectUri: redirectUri(origin),
         // Paste this exact value into Google Cloud -> OAuth client -> Authorized redirect URIs.
         authCallbackUrl: `${origin}/api/google/callback`,
       },
       session: session ? { email: maskEmail(session.email), hasRefreshToken: !!session.rt } : null,
-      lastRejectedAttempt: last
+      lastRejectedAttempt: session && last
         ? {
             reason: last.reason,
             returnedEmail: last.got ? maskEmail(last.got) : null,
