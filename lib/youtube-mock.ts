@@ -11,6 +11,17 @@ export const CHANNEL_ID = "UCmicrofilm000000000000";
 
 const days = (n: number) => new Date(Date.now() - n * 86400_000).toISOString();
 
+/**
+ * A publish time that varies per video, so the publish-hour and publish-day patterns on
+ * the DNA page have something to find. Same shape as the real API: a full ISO timestamp.
+ */
+function stamp(ageDays: number, id: string): string {
+  const at = new Date(Date.now() - ageDays * 86400_000);
+  const seed = [...id].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+  at.setUTCHours(seed % 24, (seed * 7) % 60, 0, 0);
+  return at.toISOString();
+}
+
 export const ownChannel: YtChannel = {
   id: CHANNEL_ID,
   title: "MicroFilm | ميكروفيلم",
@@ -78,7 +89,7 @@ const v = (
   title,
   channelId: channel.id,
   channelTitle: channel.title,
-  publishedAt: days(ageDays),
+  publishedAt: stamp(ageDays, id),
   views,
   likes: Math.round(views * 0.03),
   comments: Math.round(views * 0.004),
@@ -182,6 +193,33 @@ export const ownIdSet = new Set(ownUploads.map((x) => x.id));
  */
 export const FORCED_QUOTA = process.env.MOCK_QUOTA === "1";
 
+/**
+ * Two more test switches, mock mode only, so a page can be rendered with the answers a
+ * live key can also give: nothing found (MOCK_EMPTY=1) and an API failure (MOCK_ERROR=1).
+ */
+export const FORCED_EMPTY = process.env.MOCK_EMPTY === "1";
+export const FORCED_ERROR = process.env.MOCK_ERROR === "1";
+
+/**
+ * Films with very different coverage, so the opportunity finder and the film lookup have
+ * a real spread to rank: one film everyone covered, one brand new, one thin.
+ */
+function discoveryVideos(): YtVideo[] {
+  const rows: Array<{ film: string; tail: string; ageDays: number; views: number; channel: YtChannel; durationSec: number }> = [
+    { film: "Sinners", tail: "الشر اللي جواه", ageDays: 4, views: 268_000, channel: c2, durationSec: 760 },
+    { film: "Sinners", tail: "في دقيقة", ageDays: 9, views: 41_000, channel: c3, durationSec: 58 },
+    { film: "Flow", tail: "قصة القطة اللي نجت", ageDays: 26, views: 76_000, channel: c1, durationSec: 505 },
+    { film: "A Complete Unknown", tail: "حكاية بوب ديلان", ageDays: 96, views: 18_000, channel: c3, durationSec: 900 },
+    { film: "A Complete Unknown", tail: "كل اللي فاتك", ageDays: 64, views: 24_000, channel: c1, durationSec: 660 },
+    { film: "Heretic", tail: "هيو جرانت مرعب", ageDays: 118, views: 232_000, channel: c4, durationSec: 640 },
+  ];
+  return rows.map((row, i) =>
+    v(`disc${i + 1}`, `ملخص فيلم ${row.film} | ${row.tail}`, row.channel, row.ageDays, row.views, {
+      durationSec: row.durationSec,
+    }),
+  );
+}
+
 export function search(q: string): YtVideo[] {
   // Keep it deterministic but query-aware: reuse the sample list and
   // prepend the query words to the first title when they differ.
@@ -198,10 +236,11 @@ export function search(q: string): YtVideo[] {
     return [
       { ...first, title: `ملخص فيلم ${q} | شرح النهاية`, views: Math.round(first.views / 3) },
       ...videos.slice(1),
+      ...discoveryVideos(),
       foreign,
     ];
   }
-  return [...videos, foreign];
+  return [...videos, ...discoveryVideos(), foreign];
 }
 
 export const trending: TrendingBundle[] = [
@@ -437,7 +476,8 @@ function generatedUploads(channel: YtChannel): YtVideo[] {
   const base = Math.max(1200, Math.round(channel.subscribers * 0.08));
   return RECAP_TITLES.map((pattern, i) => {
     const ageDays = 2 + i * 5 + Math.round(rnd() * 3);
-    const spike = i === 4 || i === 9 ? 5.5 : 1; // two deliberate outliers
+    // Three deliberate outliers, so a channel has enough breakouts to summarise.
+    const spike = i === 4 || i === 9 ? 5.5 : i === 1 ? 3.4 : 1;
     const views = Math.round(base * (0.25 + rnd() * 1.4) * spike * Math.pow(0.94, i));
     const short = i === 8;
     return v(

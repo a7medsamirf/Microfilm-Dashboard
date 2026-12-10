@@ -125,6 +125,21 @@ export function markQuotaExhausted(): void {
   quotaExhaustedAt = Date.now();
 }
 
+/** The shape Google answers with when the daily quota is gone (mock mode reuses it). */
+function mockQuotaError(): YtError {
+  return {
+    code: "quota",
+    status: 403,
+    reason: "quotaExceeded",
+    message: "The request cannot be completed because you have exceeded your quota.",
+  };
+}
+
+/** A plain API failure, for checking what a page says when YouTube breaks. */
+function mockHttpError(): YtError {
+  return { code: "http", status: 500, reason: "backendError", message: "Backend Error" };
+}
+
 /** Test hook. */
 export function clearQuotaState(): void {
   quotaExhaustedAt = null;
@@ -254,6 +269,19 @@ export async function getVideos(ids: string[], revalidate = 3600): Promise<YtVid
   return (data?.items ?? []).map(mapVideo);
 }
 
+/**
+ * The same lookup for more than 50 ids: videos.list takes 50 at a time, so a channel-wide
+ * read asks in pages instead of quietly keeping only the first 50.
+ */
+async function getVideosBatched(ids: string[], revalidate: number): Promise<YtVideo[]> {
+  if (USE_MOCK) return mock.videos.filter((v) => ids.includes(v.id));
+  const out: YtVideo[] = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    out.push(...(await getVideos(ids.slice(i, i + 50), revalidate)));
+  }
+  return out;
+}
+
 /** Keyword search: search.list then videos.list statistics for the hits. */
 export async function searchVideos(
   q: string,
@@ -294,16 +322,10 @@ export async function searchVideosDetailed(
   if (USE_MOCK) {
     if (mock.FORCED_QUOTA) {
       markQuotaExhausted();
-      return {
-        videos: [],
-        error: {
-          code: "quota",
-          status: 403,
-          reason: "quotaExceeded",
-          message: "The request cannot be completed because you have exceeded your quota.",
-        },
-      };
+      return { videos: [], error: mockQuotaError() };
     }
+    if (mock.FORCED_ERROR) return { videos: [], error: mockHttpError() };
+    if (mock.FORCED_EMPTY) return { videos: [], error: null };
     return { videos: mock.search(q), error: null };
   }
   const publishedAfter = new Date(Date.now() - days * 86400_000).toISOString();
@@ -393,15 +415,61 @@ export async function getPlaylistVideos(playlistId: string, max = 50, revalidate
     pageToken = data?.nextPageToken ?? "";
     if (!pageToken) break;
   }
-  return getVideos(ids.slice(0, max), revalidate);
+  return getVideosBatched(ids.slice(0, max), revalidate);
 }
 
 /** Every upload of a channel we can see, newest first — the outlier finder's input. */
 export async function getChannelUploads(channelId: string, max = 50, revalidate = 21600): Promise<YtVideo[]> {
-  if (USE_MOCK) return mock.channelUploads(channelId).slice(0, max);
-  const playlistId = await getUploadsPlaylistId(channelId, revalidate);
-  if (!playlistId) return [];
-  return getPlaylistVideos(playlistId, max, revalidate);
+  return (await getChannelUploadsDetailed(channelId, max, revalidate)).videos;
+}
+
+/**
+ * The same read with the failure kept, for the screens that must say "YouTube could not
+ * answer" instead of "this channel has no videos". A page that shows an empty channel
+ * because a call failed is worse than a page that says nothing is known yet.
+ */
+export async function getChannelUploadsDetailed(
+  channelId: string,
+  max = 50,
+  revalidate = 21600,
+): Promise<{ videos: YtVideo[]; error: YtError | null }> {
+  if (!channelId) return { videos: [], error: { code: "not_found" } };
+  if (USE_MOCK) {
+    if (mock.FORCED_QUOTA) {
+      markQuotaExhausted();
+      return { videos: [], error: mockQuotaError() };
+    }
+    if (mock.FORCED_ERROR) return { videos: [], error: mockHttpError() };
+    if (mock.FORCED_EMPTY) return { videos: [], error: null };
+    return { videos: mock.channelUploads(channelId).slice(0, max), error: null };
+  }
+  const playlist = await ytResult<{ items?: { contentDetails?: { relatedPlaylists?: { uploads?: string } } }[] }>(
+    "channels",
+    { part: "contentDetails", id: channelId },
+    revalidate,
+  );
+  if (playlist.error) return { videos: [], error: playlist.error };
+  const playlistId = playlist.data?.items?.[0]?.contentDetails?.relatedPlaylists?.uploads ?? null;
+  if (!playlistId) return { videos: [], error: { code: "not_found" } };
+
+  const ids: string[] = [];
+  let pageToken = "";
+  for (let page = 0; page < 10 && ids.length < max; page++) {
+    const take = Math.min(50, max - ids.length);
+    const items = await ytResult<{ items?: { contentDetails?: { videoId?: string } }[]; nextPageToken?: string }>(
+      "playlistItems",
+      { part: "contentDetails", playlistId, maxResults: String(take), ...(pageToken ? { pageToken } : {}) },
+      revalidate,
+    );
+    if (items.error) return { videos: [], error: items.error };
+    for (const item of items.data?.items ?? []) {
+      const id = item.contentDetails?.videoId;
+      if (id) ids.push(id);
+    }
+    pageToken = items.data?.nextPageToken ?? "";
+    if (!pageToken) break;
+  }
+  return { videos: await getVideosBatched(ids.slice(0, max), revalidate), error: null };
 }
 
 /** Live-ish stats for the owner channel. `fresh` skips the cache (polled route). */
@@ -442,16 +510,10 @@ export async function getTrendingNicheDetailed(
   if (USE_MOCK) {
     if (mock.FORCED_QUOTA) {
       markQuotaExhausted();
-      return {
-        bundles: [],
-        error: {
-          code: "quota",
-          status: 403,
-          reason: "quotaExceeded",
-          message: "The request cannot be completed because you have exceeded your quota.",
-        },
-      };
+      return { bundles: [], error: mockQuotaError() };
     }
+    if (mock.FORCED_ERROR) return { bundles: [], error: mockHttpError() };
+    if (mock.FORCED_EMPTY) return { bundles: [], error: null };
     return { bundles: mock.trending, error: null };
   }
   const bundles: TrendingBundle[] = [];

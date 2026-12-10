@@ -14,11 +14,38 @@ import { CoverBadge, fill, ownTexts } from "@/components/vidiq/own-badge";
 import { useArchive } from "@/components/vidiq/use-archive";
 import { AddToPipeline } from "@/components/vidiq/add-to-pipeline";
 import type { ArchiveHit } from "@/lib/archive";
+import type { FilmTopResult, FilmTopRow } from "@/lib/film-top";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtCompact, fmtNumber } from "@/lib/format";
 import { median, type KeywordAnalysis, type KeywordVideo, type OwnKeywordMatch, type TagStat } from "@/lib/vidiq";
 
-export function KeywordsTool({
+/**
+ * The keyword page holds two tools on the same screen: the keyword analysis it always had,
+ * and the film lookup (the five biggest videos about one film, long-form and Shorts apart).
+ * A mode switch keeps them from fighting over the same form.
+ */
+export function KeywordsTool({ configured, suggestions }: { configured: boolean; suggestions: string[] }) {
+  const { t } = usePrefs();
+  const [mode, setMode] = useState<"analysis" | "film">("analysis");
+  return (
+    <div className="space-y-4">
+      <SectionHeading icon={Search} title={t("kw.title")} subtitle={t("kw.subtitle")} />
+      <Tabs value={mode} onValueChange={(value) => setMode(value === "film" ? "film" : "analysis")}>
+        <TabsList>
+          <TabsTrigger value="analysis">{t("kw.mode.analysis")}</TabsTrigger>
+          <TabsTrigger value="film">{t("kw.mode.film")}</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {mode === "film" ? (
+        <FilmTop configured={configured} />
+      ) : (
+        <KeywordAnalysis configured={configured} suggestions={suggestions} />
+      )}
+    </div>
+  );
+}
+
+function KeywordAnalysis({
   configured,
   suggestions,
 }: {
@@ -114,7 +141,6 @@ export function KeywordsTool({
 
   return (
     <div className="space-y-4">
-      <SectionHeading icon={Search} title={t("kw.title")} subtitle={t("kw.subtitle")} />
       <HonestNote textKey="kw.honest" />
 
       <form
@@ -782,6 +808,233 @@ function OwnFallback({ own }: { own: OwnKeywordMatch }) {
         ) : (
           <p className="text-xs font-semibold">{t("kw.ownEmpty")}</p>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------ film lookup */
+
+/**
+ * "What are the five biggest videos about this film?" — one search ordered by views, then
+ * filtered to the videos whose title actually carries the film's name. Long-form and Shorts
+ * are separate lists with their own top five, long-form first, because that is how the rest
+ * of this page already splits them.
+ */
+function FilmTop({ configured }: { configured: boolean }) {
+  const { t } = usePrefs();
+  const [q, setQ] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<FilmTopResult | null>(null);
+  const [error, setError] = useState<{ code: string; message?: string; reason?: string } | null>(null);
+  const [missingKey, setMissingKey] = useState(!configured);
+  const [resetsAt, setResetsAt] = useState<string | null>(null);
+  const [info, setInfo] = useState<{
+    cached: boolean;
+    source: string;
+    savedAt?: string;
+    ttlHours?: number;
+    persistent?: boolean;
+    searchesToday?: number;
+    dailyLimit?: number;
+  } | null>(null);
+
+  async function run(value: string) {
+    const query = value.trim();
+    if (!query || loading) return;
+    setQ(query);
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    setInfo(null);
+    setResetsAt(null);
+    try {
+      const res = await fetch(`/api/youtube/film-top?q=${encodeURIComponent(query)}`, { cache: "no-store" });
+      const json = (await res.json()) as {
+        configured?: boolean;
+        result?: FilmTopResult;
+        error?: { code: string; message?: string; reason?: string };
+        quota?: { exhausted: boolean; resetsAt: string | null; searchesToday?: number; dailyLimit?: number };
+        cached?: boolean;
+        cache?: string;
+        savedAt?: string;
+        ttlHours?: number;
+      };
+      if (json.configured === false) {
+        setMissingKey(true);
+        return;
+      }
+      if (json.error) {
+        setError(json.error);
+        setResetsAt(json.quota?.resetsAt ?? null);
+        return;
+      }
+      if (!res.ok || !json.result) throw new Error("bad");
+      setResult(json.result);
+      setInfo({
+        cached: Boolean(json.cached),
+        source: json.cache ?? "",
+        savedAt: json.savedAt,
+        ttlHours: json.ttlHours,
+        searchesToday: json.quota?.searchesToday,
+        dailyLimit: json.quota?.dailyLimit,
+      });
+    } catch (e) {
+      setError({ code: "network", message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <HonestNote textKey="kw.film.honest" />
+      {missingKey ? <SetupCard /> : null}
+
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(q);
+        }}
+      >
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t("kw.film.placeholder")}
+          className="bg-card border-border/80 focus:border-brand min-w-0 flex-1 rounded-xl border px-3.5 py-2.5 text-sm outline-none transition-colors"
+        />
+        <Button type="submit" disabled={loading || !q.trim()}>
+          <Search className="size-3.5" />
+          {loading ? t("kw.film.loading") : t("kw.film.button")}
+        </Button>
+      </form>
+
+      {error ? (
+        <KeywordError
+          error={error}
+          resetsAt={resetsAt}
+          limit={info?.dailyLimit}
+          onRetry={() => void run(q)}
+          retrying={loading}
+        />
+      ) : null}
+
+      {!result && !error && !missingKey ? (
+        <p className="text-muted-foreground py-8 text-center text-xs">{t("kw.film.intro")}</p>
+      ) : null}
+
+      {result ? (
+        <div className="space-y-3">
+          {info ? <CacheLine info={info} /> : null}
+          <FilmTopLists result={result} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The two lists, each with its own count, its own top five and its own empty line. */
+function FilmTopLists({ result }: { result: FilmTopResult }) {
+  const { t, lang } = usePrefs();
+  const [tab, setTab] = useState<"long" | "short">("long");
+  const list = tab === "long" ? result.long : result.short;
+
+  return (
+    <div className="space-y-3">
+      <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] leading-relaxed">
+        {t("kw.film.result", { n: fmtNumber(result.matched, lang), q: result.query })}
+      </p>
+
+      {result.matched > 0 && result.matched < 5 ? (
+        <p className="text-warning text-[11px] font-semibold">
+          {t("kw.film.fewer", { n: fmtNumber(result.matched, lang), m: fmtNumber(result.considered, lang) })}
+        </p>
+      ) : null}
+
+      {result.matched === 0 ? <p className="text-danger text-xs font-semibold">{t("kw.film.none")}</p> : null}
+
+      {result.dropped > 0 ? (
+        <p className="text-muted-foreground text-[11px]">
+          {t("kw.film.dropped", { n: fmtNumber(result.dropped, lang) })}
+        </p>
+      ) : null}
+
+      {result.foreign > 0 ? (
+        <p className="text-muted-foreground text-[11px]">
+          {t("kw.film.foreign", { n: fmtNumber(result.foreign, lang) })}
+        </p>
+      ) : null}
+
+      {result.kindSource === "duration" ? <HonestNote textKey="kw.kindByDuration" /> : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <Tabs value={tab} onValueChange={(value) => setTab(value === "short" ? "short" : "long")}>
+          <TabsList>
+            <TabsTrigger value="long">
+              {t("kw.film.long")} ({fmtNumber(result.long.length, lang)})
+            </TabsTrigger>
+            <TabsTrigger value="short">
+              {t("kw.film.short")} ({fmtNumber(result.short.length, lang)})
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <p className="text-muted-foreground text-[11px] font-semibold">{t("kw.film.source")}</p>
+      </div>
+
+      {list.length ? (
+        <div className="space-y-2">
+          {list.map((row, index) => (
+            <FilmTopCard key={row.id} row={row} rank={index + 1} />
+          ))}
+        </div>
+      ) : (
+        <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-center text-xs">
+          {t("kw.film.tabNone")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** One row: thumbnail, title, the channel, the views and the video's age. */
+function FilmTopCard({ row, rank }: { row: FilmTopRow; rank: number }) {
+  const { t, lang } = usePrefs();
+  return (
+    <Card>
+      <CardContent className="flex items-center gap-3 p-3">
+        <span className="bg-brand/12 text-brand grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-extrabold">
+          {fmtNumber(rank, lang)}
+        </span>
+        <a href={`https://www.youtube.com/watch?v=${row.id}`} target="_blank" rel="noreferrer" className="w-24 shrink-0">
+          <VideoThumb id={row.id} title={row.title} thumbnail={row.thumbnail} />
+        </a>
+        <div className="min-w-0 flex-1">
+          <a
+            href={`https://www.youtube.com/watch?v=${row.id}`}
+            target="_blank"
+            rel="noreferrer"
+            className="hover:text-brand block truncate text-xs font-extrabold"
+            dir="auto"
+            title={row.title}
+          >
+            {row.title}
+          </a>
+          <p className="text-muted-foreground mt-0.5 truncate text-[11px]" dir="auto">
+            {row.channelTitle}
+            {row.subscribers === null ? "" : ` · ${fmtCompact(row.subscribers, lang)} ${t("kw.table.subs")}`}
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-3 text-end">
+          <div>
+            <p className="text-xs font-extrabold tabular-nums">{fmtCompact(row.views, lang)}</p>
+            <p className="text-muted-foreground text-[10px]">{t("kw.film.views")}</p>
+          </div>
+          <div>
+            <p className="text-xs font-bold tabular-nums">{fmtNumber(row.ageDays, lang)}</p>
+            <p className="text-muted-foreground text-[10px]">{t("kw.film.days")}</p>
+          </div>
+        </div>
       </CardContent>
     </Card>
   );
