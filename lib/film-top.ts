@@ -26,9 +26,21 @@ export const FILM_TOP_LIMIT = 5;
 export const FILM_TOP_MAX = 50;
 /** His query plus one Arabic spelling: each search costs 100 quota units. */
 export const FILM_QUERY_LIMIT = 2;
+/**
+ * Every spelling is searched twice, because the two orders return different pools and the
+ * film's recaps only show up in one of them. Relevance order surfaces the Arabic channels
+ * that title the video after the recap ("بنت بتصحي ...") and never write the film's name;
+ * view-count order surfaces the biggest videos on the site, which for a film name is mostly
+ * official trailers. One page of each is the widest net the search endpoint allows for the
+ * quota, and the answer is still sorted by views afterwards.
+ */
+export const FILM_ORDERS = ["relevance", "viewCount"] as const;
+export const FILM_SEARCH_LIMIT = FILM_QUERY_LIMIT * FILM_ORDERS.length;
+/** The film's own region: results are ranked as they are on youtube.com there. */
+export const FILM_REGION = "EG";
 export const FILM_CACHE_HOURS = 24;
 /** Bumped when the answer gains a field, so a cached copy cannot render half-empty. */
-const FILM_CACHE_VERSION = 2;
+const FILM_CACHE_VERSION = 3;
 const TTL_MS = FILM_CACHE_HOURS * 3600_000;
 
 /**

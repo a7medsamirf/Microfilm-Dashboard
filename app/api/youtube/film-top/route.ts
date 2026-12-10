@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   FILM_CACHE_HOURS,
+  FILM_ORDERS,
+  FILM_REGION,
   FILM_TOP_MAX,
   filmPlan,
   mergeFilmResults,
@@ -16,10 +18,10 @@ import { currentSession, unauthorized } from "@/lib/access";
 /**
  * The five biggest videos about one film.
  *
- * The film is searched once per spelling (his own query first, then its Arabic spellings,
- * up to FILM_QUERY_LIMIT searches), every answer ordered by view count. Each search costs
- * 100 quota units, so a query is only run while the daily budget allows it, and the whole
- * answer is cached for a day. The results are merged, a video found twice is kept once,
+ * The film is searched once per spelling (his own query first, then its Arabic spellings)
+ * and once per order, relevance then view count: FILM_QUERY_LIMIT spellings, four searches
+ * at most. Each search costs 100 quota units, so a search only runs while the daily budget
+ * allows it, and the whole answer is cached for a day. The results are merged, a video found twice is kept once,
  * and each one is matched on its title, its description and its tags. The survivors are
  * split into long-form and Shorts and cut to five each, highest views first.
  */
@@ -64,10 +66,17 @@ export async function GET(req: NextRequest) {
   let searchesToday: number | undefined;
   let dailyLimit: number | undefined;
 
-  for (const query of plan.queries) {
+  // Every spelling, in both orders: relevance order is what surfaces the Arabic channels
+  // that never write the film's name in the title, view-count order is what surfaces the
+  // biggest videos on the site. Neither page holds the whole answer on its own.
+  const searches = plan.queries.flatMap((query) => FILM_ORDERS.map((order) => ({ query, order })));
+  let stopped = false;
+
+  for (const { query, order } of searches) {
+    if (stopped) break;
     // Each search is 100 units: ask the budget before spending one, and stop the extra
-    // spellings when it says no. The first query is the one he asked for, so its failure
-    // is reported; a spelling that fails after an answer already came back is skipped.
+    // searches when it says no. The first search is the one he asked for, so its failure
+    // is reported; one that fails after an answer already came back is skipped.
     const counter = await countSearch();
     if (counter) {
       searchesToday = counter.today;
@@ -88,11 +97,14 @@ export async function GET(req: NextRequest) {
     }
 
     // No date window: "the biggest videos about this film" means all of them, not the last year.
+    // Ranked for his own region: without a region code the pool is whatever the server's IP
+    // ranks, and a datacenter IP ranks a film name as a wall of foreign trailers.
     const { videos, error: failure } = await searchVideosDetailed(query, {
       days: 3650,
-      order: "viewCount",
+      order,
       max: FILM_TOP_MAX,
       revalidate: 21600,
+      region: FILM_REGION,
     });
     if (failure) {
       error = failure;
@@ -106,7 +118,8 @@ export async function GET(req: NextRequest) {
           { status: 502 },
         );
       }
-      break;
+      stopped = true;
+      continue;
     }
     groups.push(videos);
   }

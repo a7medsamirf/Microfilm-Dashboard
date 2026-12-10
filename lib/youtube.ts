@@ -316,9 +316,17 @@ export async function searchVideos(
  */
 export async function searchVideosDetailed(
   q: string,
-  opts: { days?: number; order?: "relevance" | "viewCount" | "date"; max?: number; revalidate?: number } = {},
+  opts: {
+    days?: number;
+    order?: "relevance" | "viewCount" | "date";
+    max?: number;
+    revalidate?: number;
+    /** ISO country code the answer is ranked for. Without it the pool is whatever the
+     *  server's own IP ranks, which on a datacenter is not what the viewer sees. */
+    region?: string;
+  } = {},
 ): Promise<{ videos: YtVideo[]; error: YtError | null }> {
-  const { days = 180, order = "relevance", max = 25, revalidate = 21600 } = opts;
+  const { days = 180, order = "relevance", max = 25, revalidate = 21600, region } = opts;
   if (USE_MOCK) {
     if (mock.FORCED_QUOTA) {
       markQuotaExhausted();
@@ -339,6 +347,7 @@ export async function searchVideosDetailed(
       maxResults: String(max),
       publishedAfter,
       relevanceLanguage: "ar",
+      ...(region ? { regionCode: region } : {}),
       safeSearch: "none",
     },
     revalidate,
