@@ -27,20 +27,25 @@ export const FILM_TOP_MAX = 50;
 /** His query plus one Arabic spelling: each search costs 100 quota units. */
 export const FILM_QUERY_LIMIT = 2;
 /**
- * Every spelling is searched twice, because the two orders return different pools and the
- * film's recaps only show up in one of them. Relevance order surfaces the Arabic channels
- * that title the video after the recap ("بنت بتصحي ...") and never write the film's name;
- * view-count order surfaces the biggest videos on the site, which for a film name is mostly
- * official trailers. One page of each is the widest net the search endpoint allows for the
- * quota, and the answer is still sorted by views afterwards.
+ * The two orders return different pools: relevance order surfaces the Arabic channels that
+ * title a video after its recap and never write the film's name, view-count order surfaces
+ * the biggest videos on the site. The first search is always relevance; the second order is
+ * only paid for when the pool came back foreign-heavy and the answer is still thin.
  */
 export const FILM_ORDERS = ["relevance", "viewCount"] as const;
-export const FILM_SEARCH_LIMIT = FILM_QUERY_LIMIT * FILM_ORDERS.length;
+/**
+ * The most searches one uncached film may cost: his spelling, the Arabic spelling, and one
+ * second order. A search costs 100 of the 10,000 daily quota units, and the answer is kept
+ * for a week, so a film is normally paid for once.
+ */
+export const FILM_SEARCH_LIMIT = 3;
+/** Below this many searches left, a film gets one search and no extras. */
+export const FILM_SPARE_SEARCHES = 12;
 /** The film's own region: results are ranked as they are on youtube.com there. */
 export const FILM_REGION = "EG";
-export const FILM_CACHE_HOURS = 24;
+export const FILM_CACHE_HOURS = 168;
 /** Bumped when the answer gains a field, so a cached copy cannot render half-empty. */
-const FILM_CACHE_VERSION = 3;
+const FILM_CACHE_VERSION = 4;
 const TTL_MS = FILM_CACHE_HOURS * 3600_000;
 
 /**
@@ -189,7 +194,9 @@ const memory = new Map<string, { at: number; value: FilmTopResult }>();
 
 export function filmCacheKey(query: string): string {
   const hash = createHash("sha1").update(query.trim().toLowerCase()).digest("hex").slice(0, 24);
-  return `film:v${FILM_CACHE_VERSION}:${hash}`;
+  // Keyed by region too: the answer is what youtube.com ranks there, so a copy produced for
+  // another region is a different answer. The cache is shared by everyone using this app.
+  return `film:v${FILM_CACHE_VERSION}:${FILM_REGION}:${hash}`;
 }
 
 export async function readFilmCache(query: string): Promise<{ value: FilmTopResult; source: "memory" | "kv" } | null> {

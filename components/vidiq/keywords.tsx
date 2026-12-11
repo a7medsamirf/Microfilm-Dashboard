@@ -718,6 +718,9 @@ function KeywordError({
   retrying: boolean;
 }) {
   const { t, lang } = usePrefs();
+  // A used-up quota is the day's, not a failure of the search: it gets the plain message and
+  // the reset time, without Google's own sentence in front of him.
+  const quotaGone = error.code === "quota" || error.code === "budget";
   const cause =
     error.code === "budget"
       ? t("kw.err.budget", { n: limit ?? 80 })
@@ -732,8 +735,11 @@ function KeywordError({
             : error.code === "network"
               ? t("kw.err.network")
               : t("kw.err.http");
+  // Always in Cairo time, whatever the device is set to: the quota resets at midnight
+  // Pacific, which is 10:00 here, and that is the fact he needs.
   const resetText = resetsAt
     ? new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-US", {
+        timeZone: "Africa/Cairo",
         day: "numeric",
         month: "short",
         hour: "numeric",
@@ -745,13 +751,13 @@ function KeywordError({
     <Card className="border-red-500/30 bg-red-500/5">
       <CardContent className="space-y-2 p-4 text-sm">
         <p className="flex items-center gap-2 font-extrabold">
-          <AlertTriangle className="size-4 text-red-500" /> {t("kw.errTitle")}
+          <AlertTriangle className="size-4 text-red-500" /> {t(quotaGone ? "kw.err.quotaTitle" : "kw.errTitle")}
         </p>
         <p className="text-xs leading-relaxed">{cause}</p>
         {error.code === "quota" && resetText ? (
           <p className="text-xs font-semibold">{t("kw.errReset", { t: resetText })}</p>
         ) : null}
-        {error.message ? (
+        {error.message && !quotaGone ? (
           <div className="space-y-1">
             <p className="text-muted-foreground text-[11px] font-semibold">{t("kw.errGoogle")}</p>
             <p className="text-muted-foreground font-mono text-[11px] break-words" dir="ltr">
@@ -953,7 +959,13 @@ function FilmTop({ configured }: { configured: boolean }) {
       {result ? (
         <div className="space-y-3">
           {info ? <CacheLine info={info} /> : null}
-          <FilmTopLists result={result} cover={cover} unknown={archiveUnknown} />
+          <FilmTopLists
+            result={result}
+            cover={cover}
+            unknown={archiveUnknown}
+            cached={info?.cached}
+            ttlHours={info?.ttlHours}
+          />
         </div>
       ) : null}
     </div>
@@ -975,10 +987,15 @@ function FilmTopLists({
   result,
   cover,
   unknown,
+  cached,
+  ttlHours,
 }: {
   result: FilmTopResult;
   cover: (title: string, tags?: string[]) => ArchiveHit | null;
   unknown: boolean;
+  /** The answer came from the week-long cache instead of a fresh search. */
+  cached?: boolean;
+  ttlHours?: number;
 }) {
   const { t, lang } = usePrefs();
   const [tab, setTab] = useState<"long" | "short">("long");
@@ -1039,7 +1056,11 @@ function FilmTopLists({
             </TabsTrigger>
           </TabsList>
         </Tabs>
-        <p className="text-muted-foreground text-[11px] font-semibold">{t("kw.film.source")}</p>
+        <p className="text-muted-foreground text-[11px] font-semibold">
+          {cached && ttlHours
+            ? t("kw.film.cached", { d: fmtNumber(Math.round(ttlHours / 24), lang) })
+            : t("kw.film.source")}
+        </p>
       </div>
 
       {list.length ? (

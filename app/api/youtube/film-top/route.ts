@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   FILM_CACHE_HOURS,
-  FILM_ORDERS,
   FILM_REGION,
+  FILM_SEARCH_LIMIT,
+  FILM_SPARE_SEARCHES,
+  FILM_TOP_LIMIT,
   FILM_TOP_MAX,
   filmPlan,
   mergeFilmResults,
@@ -10,7 +12,7 @@ import {
   readFilmCache,
   writeFilmCache,
 } from "@/lib/film-top";
-import { countSearch } from "@/lib/keyword-cache";
+import { countSearch, quotaResetsAt, searchBudget } from "@/lib/keyword-cache";
 import { classifyVideos } from "@/lib/video-kind";
 import { getChannels, quotaState, searchVideosDetailed, ytConfigured, type YtError, type YtVideo } from "@/lib/youtube";
 import { currentSession, unauthorized } from "@/lib/access";
@@ -18,10 +20,12 @@ import { currentSession, unauthorized } from "@/lib/access";
 /**
  * The five biggest videos about one film.
  *
- * The film is searched once per spelling (his own query first, then its Arabic spellings)
- * and once per order, relevance then view count: FILM_QUERY_LIMIT spellings, four searches
- * at most. Each search costs 100 quota units, so a search only runs while the daily budget
- * allows it, and the whole answer is cached for a day. The results are merged, a video found twice is kept once,
+ * The film is searched once, in relevance order, for his own region. Only when that pool
+ * cannot fill the answer does it pay for the Arabic spelling, and only when the pool came
+ * back foreign-heavy does it pay for a second order: three searches at most, one normally.
+ * Each search costs 100 quota units, so the remaining budget is read first and the extras
+ * are skipped when it runs low; the whole answer is cached for a week, shared by everyone,
+ * and served even when the quota is gone. The results are merged, a video found twice is kept once,
  * and each one is matched on its title, its description and its tags. The survivors are
  * split into long-form and Shorts and cut to five each, highest views first.
  */
@@ -62,66 +66,109 @@ export async function GET(req: NextRequest) {
 
   const plan = filmPlan(q);
   const groups: YtVideo[][] = [];
-  let error: YtError | null = null;
+  let failure: YtError | null = null;
   let searchesToday: number | undefined;
   let dailyLimit: number | undefined;
 
-  // Every spelling, in both orders: relevance order is what surfaces the Arabic channels
-  // that never write the film's name in the title, view-count order is what surfaces the
-  // biggest videos on the site. Neither page holds the whole answer on its own.
-  const searches = plan.queries.flatMap((query) => FILM_ORDERS.map((order) => ({ query, order })));
-  let stopped = false;
+  // One search is the normal case. A second spelling or a second order is only paid for when
+  // the pool that came back is too thin to fill the answer, because a search costs 100 of the
+  // 10,000 daily units and spending four on every film is what emptied the quota.
+  const budget = await searchBudget();
+  if (budget) {
+    searchesToday = budget.today;
+    dailyLimit = budget.limit;
+  }
+  const remaining = budget ? budget.limit - budget.today : Number.POSITIVE_INFINITY;
+  if (remaining <= 0) {
+    // The day's quota is gone, which is not the same thing as the search failing.
+    return NextResponse.json(
+      {
+        configured: true,
+        error: { code: "quota", message: "daily_quota_used" },
+        quota: {
+          exhausted: true,
+          resetsAt: budget?.resetsAt ?? quotaResetsAt(),
+          searchesToday: budget?.today,
+          dailyLimit: budget?.limit,
+        },
+      },
+      { status: 429 },
+    );
+  }
+  const maxSearches = remaining >= FILM_SPARE_SEARCHES ? FILM_SEARCH_LIMIT : 1;
+  const tried: Array<{ query: string; order: "relevance" | "viewCount" }> = [];
 
-  for (const { query, order } of searches) {
-    if (stopped) break;
-    // Each search is 100 units: ask the budget before spending one, and stop the extra
-    // searches when it says no. The first search is the one he asked for, so its failure
-    // is reported; one that fails after an answer already came back is skipped.
+  const runSearch = async (query: string, order: "relevance" | "viewCount") => {
     const counter = await countSearch();
     if (counter) {
       searchesToday = counter.today;
       dailyLimit = counter.limit;
-      if (counter.blocked) {
-        if (groups.length === 0) {
-          return NextResponse.json(
-            {
-              configured: true,
-              error: { code: "budget", message: `daily search limit ${counter.limit} reached` },
-              quota: { exhausted: false, resetsAt: null, searchesToday: counter.today, dailyLimit: counter.limit },
-            },
-            { status: 429 },
-          );
-        }
-        break;
-      }
+      if (counter.blocked) return { ok: false as const, blocked: true };
     }
-
-    // No date window: "the biggest videos about this film" means all of them, not the last year.
+    // No date window: "the biggest videos about this film" means all of them, not last year.
     // Ranked for his own region: without a region code the pool is whatever the server's IP
     // ranks, and a datacenter IP ranks a film name as a wall of foreign trailers.
-    const { videos, error: failure } = await searchVideosDetailed(query, {
+    const { videos, error: searchError } = await searchVideosDetailed(query, {
       days: 3650,
       order,
       max: FILM_TOP_MAX,
       revalidate: 21600,
       region: FILM_REGION,
     });
-    if (failure) {
-      error = failure;
-      if (groups.length === 0) {
-        return NextResponse.json(
-          {
-            configured: true,
-            error: failure,
-            quota: { ...quotaState(), searchesToday, dailyLimit },
-          },
-          { status: 502 },
-        );
-      }
-      stopped = true;
-      continue;
+    if (searchError) {
+      failure = searchError;
+      return { ok: false as const, blocked: false };
     }
+    tried.push({ query, order });
     groups.push(videos);
+    return { ok: true as const, blocked: false };
+  };
+
+  const evaluate = () => {
+    const mergedNow = mergeFilmResults(groups);
+    const ranked = rankFilmTop(mergedNow.videos, plan, {
+      considered: mergedNow.considered,
+      unique: mergedNow.unique,
+      channels: [],
+    });
+    return { matched: ranked.matched, unique: ranked.unique, foreign: ranked.foreign };
+  };
+
+  const stopForQuota = () =>
+    NextResponse.json(
+      {
+        configured: true,
+        error: failure?.code === "quota" ? { code: "quota", message: "daily_quota_used" } : failure,
+        quota: {
+          exhausted: true,
+          resetsAt: quotaState().resetsAt ?? quotaResetsAt(),
+          searchesToday,
+          dailyLimit,
+        },
+      },
+      { status: failure?.code === "quota" ? 429 : 502 },
+    );
+
+  const first = await runSearch(plan.queries[0], "relevance");
+  if (!first.ok && groups.length === 0) return stopForQuota();
+
+  let state = evaluate();
+  // Enough to fill the answer: stop paying for searches.
+  if (state.matched < FILM_TOP_LIMIT && tried.length < maxSearches && plan.queries[1]) {
+    // The Arabic spelling is what finds the channels that never write the Latin name.
+    const second = await runSearch(plan.queries[1], "relevance");
+    if (second.ok) state = evaluate();
+    else if (second.blocked) return stopForQuota();
+  }
+  // Still thin and the pool came back foreign-heavy: the biggest videos are in the other order.
+  if (
+    state.matched < FILM_TOP_LIMIT &&
+    tried.length < maxSearches &&
+    state.unique > 0 &&
+    state.foreign / state.unique > 0.5
+  ) {
+    const third = await runSearch(tried[0].query, "viewCount");
+    if (third.ok) state = evaluate();
   }
 
   const merged = mergeFilmResults(groups);

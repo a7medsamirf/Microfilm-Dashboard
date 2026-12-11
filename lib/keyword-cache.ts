@@ -131,13 +131,78 @@ export async function writeCache(query: string, payload: KeywordPayload): Promis
 }
 
 /**
+ * The quota's own day. YouTube resets at midnight Pacific, not UTC, so the counter has to
+ * change over at the same moment or the guard blocks a search the quota would allow.
+ */
+export function quotaDay(now = Date.now()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(now));
+}
+
+/** When today's searches come back: the next midnight in Pacific time, as an ISO instant. */
+export function quotaResetsAt(now = Date.now()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(new Date(now));
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+  return new Date(now + (24 * 60 - (hour * 60 + minute)) * 60_000).toISOString();
+}
+
+function searchCountKey(): string {
+  return `kw:count:${quotaDay()}`;
+}
+
+/**
+ * The counter has to exist without KV too. With no store configured the guard used to
+ * return null and let every search through, which is how a burst of four-search film
+ * lookups emptied the quota in an afternoon. This one is per instance and resets with the
+ * Pacific day, so it is approximate across instances, but it always says no eventually.
+ */
+const localCount = { day: "", count: 0 };
+
+function bumpLocalCount(): number {
+  const day = quotaDay();
+  if (localCount.day !== day) {
+    localCount.day = day;
+    localCount.count = 0;
+  }
+  localCount.count += 1;
+  return localCount.count;
+}
+
+function peekLocalCount(): number {
+  return localCount.day === quotaDay() ? localCount.count : 0;
+}
+
+/**
+ * What is left of today's searches without spending one, so a caller can decide whether it
+ * can afford a second search instead of finding out by failing.
+ */
+export async function searchBudget(): Promise<{ today: number; limit: number; resetsAt: string } | null> {
+  if (!kvConfig()) return { today: peekLocalCount(), limit: DAILY_SEARCH_LIMIT, resetsAt: quotaResetsAt() };
+  const raw = await kvCommand<number>(["GET", searchCountKey()]);
+  const today = typeof raw === "number" ? raw : Number(raw || 0) || 0;
+  return { today, limit: DAILY_SEARCH_LIMIT, resetsAt: quotaResetsAt() };
+}
+
+/**
  * Counts real searches for today in KV and says whether this one is still allowed.
  * Returns null when KV is off, because a per-instance counter would be misleading.
  */
 export async function countSearch(): Promise<{ today: number; limit: number; blocked: boolean } | null> {
-  if (!kvConfig()) return null;
-  const day = new Date().toISOString().slice(0, 10);
-  const key = `kw:count:${day}`;
+  if (!kvConfig()) {
+    const today = bumpLocalCount();
+    return { today, limit: DAILY_SEARCH_LIMIT, blocked: today > DAILY_SEARCH_LIMIT };
+  }
+  const key = searchCountKey();
   const count = await kvCommand<number>(["INCR", key]);
   if (count === null) return null;
   if (count === 1) await kvCommand(["EXPIRE", key, 60 * 60 * 48]);
