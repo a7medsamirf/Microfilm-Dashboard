@@ -146,24 +146,32 @@ async function analyticsDays(
   return out;
 }
 
-/** The reach rows for these uploads, or an empty list when the report could not be read. */
+/**
+ * The reach rows for these uploads, plus what the report covered.
+ *
+ * The window matters as much as the rows: the click rate arrives days late and the report
+ * only keeps a stretch of days, so "no CTR for day 3" is usually the report not reaching
+ * that far rather than a fault. The panel repeats the window so it reads as a limit, not a
+ * broken cell.
+ */
 async function reachDays(
   token: string,
   videos: SameAgeVideo[],
   warnings: string[],
-): Promise<ReachVideoDay[]> {
-  if (videos.length === 0) return [];
+): Promise<{ rows: ReachVideoDay[]; info: { state: string; from: string | null; to: string | null } | null }> {
+  if (videos.length === 0) return { rows: [], info: null };
   const reach = await loadReach(token).catch((e: unknown) => {
     warnings.push(`reach: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   });
-  if (!reach) return [];
+  if (!reach) return { rows: [], info: null };
+  const info = { state: reach.state, from: reach.window?.from ?? null, to: reach.window?.to ?? null };
   if (reach.state !== "ok") {
     warnings.push(`reach: ${reach.state}${reach.error ? ` (${reach.error})` : ""}`);
-    return [];
+    return { rows: [], info };
   }
   const wanted = new Set(videos.map((v) => v.id));
-  return reach.videoDays.filter((row) => wanted.has(row.videoId));
+  return { rows: reach.videoDays.filter((row) => wanted.has(row.videoId)), info };
 }
 
 export type SameAgeState =
@@ -180,7 +188,14 @@ async function load(token: string, limit: number): Promise<SameAgeTable> {
     analyticsDays(token, videos, warnings),
     reachDays(token, videos, warnings),
   ]);
-  return buildSameAge({ videos, analytics, reach, asOf: analyticsEnd(), warnings });
+  return buildSameAge({
+    videos,
+    analytics,
+    reach: reach.rows,
+    reachInfo: reach.info,
+    asOf: analyticsEnd(),
+    warnings,
+  });
 }
 
 /** One answer per channel per five minutes: the home page asks for this panel on every visit. */
@@ -258,11 +273,23 @@ export function mockSameAge(limit = SAME_AGE_LIMIT): SameAgeTable {
         avgViewSec: Math.round(233 + age * 4),
         avgViewPct: Math.round((30 + age * 1.2) * 10) / 10,
       });
-      const impressions = Math.round(views * 16);
-      const ctr = Math.round((BASE_CTR * factors.ctr - (age - 1) * 0.2) * 100) / 100;
-      reach.push({ videoId: video.id, date: day, impressions, clicks: Math.round((impressions * ctr) / 100), ctr });
+      // The reach report lags, so the newest day of one video is left without a click rate
+      // on purpose: the fixture has to show that state too, not just the happy one.
+      if (!(i === 5 && age === 3)) {
+        const impressions = Math.round(views * 16);
+        const ctr = Math.round((BASE_CTR * factors.ctr - (age - 1) * 0.2) * 100) / 100;
+        reach.push({ videoId: video.id, date: day, impressions, clicks: Math.round((impressions * ctr) / 100), ctr });
+      }
     }
   });
 
-  return buildSameAge({ videos, analytics, reach, asOf, mock: true, warnings: [] });
+  return buildSameAge({
+    videos,
+    analytics,
+    reach,
+    reachInfo: { state: "ok", from: addDays(asOf, -20), to: addDays(asOf, -1) },
+    asOf,
+    mock: true,
+    warnings: [],
+  });
 }

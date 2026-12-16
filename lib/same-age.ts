@@ -98,21 +98,42 @@ export interface SameAgeRow {
  * the problem. Telling those apart on day one is worth more than any total.
  */
 export type ReadingKind =
-  /** Clicks at or above the others, views below: it pleases the people who see it. */
+  /** The second signal is at or above the others, views below: it pleases who sees it. */
   | "distribution"
   /** Views at or above the others, clicks below: it is being shown and not clicked. */
   | "packaging"
+  /** Views at or above the others, share watched below: they arrive and leave early. */
+  | "retention"
   /** Not below the others on either: nothing to do. */
   | "fine"
-  /** Below the others on both: not reaching people, and not persuading the ones it reaches. */
+  /** Below the others on both: not reaching people, and not holding the ones it reaches. */
   | "weak"
+  /** Views below the others with nothing else to explain why. */
+  | "below"
   /** No finished day to read yet. */
   | "too_early"
-  /** A day exists but not enough neighbours to compare against, or a number is missing. */
+  /** A day exists but there are not enough neighbours, or no number to read at all. */
   | "not_enough";
+
+/**
+ * What the reading was made from, so the sentence can only claim what the data supports.
+ *
+ * The reach report supplies the click rate and it arrives days late, so a reading that
+ * waited for it would abstain on exactly the newest rows he cares about. Views and share
+ * watched come from Analytics and are nearly always there, so they carry the reading when
+ * the click rate has not landed, and the wording says which of the two it used.
+ */
+export type ReadingBasis =
+  /** Views and click rate. The full reading, including the title verdict. */
+  | "both"
+  /** Views and share watched: no click rate for that day, so no title verdict. */
+  | "noCtr"
+  /** Views alone. */
+  | "views";
 
 export interface Reading {
   kind: ReadingKind;
+  basis: ReadingBasis;
   /** The age the reading was made at. Null when there was nothing to read. */
   age: AgeDay | null;
   /** How many other uploads the comparison used. */
@@ -130,6 +151,11 @@ export interface SameAgeTable {
   lastDataDay: string | null;
   /** True when the reach report covered every cell that has views. */
   ctrComplete: boolean;
+  /**
+   * What the reach report actually covered. The panel says this out loud when a click rate
+   * is missing, so a dash reads as "the report has not got there yet" instead of a bug.
+   */
+  reach: { state: string; from: string | null; to: string | null } | null;
   warnings: string[];
 }
 
@@ -180,6 +206,9 @@ function lastFinishedAge(row: SameAgeRow): { age: AgeDay | null; sawFutureDay: b
   return { age, sawFutureDay };
 }
 
+/** A side counts as low only when it is at least the margin under the median. */
+const isLow = (value: number, med: number): boolean => med > 0 && value < med * (1 - READING_MARGIN);
+
 /**
  * One row's reading, taken at the newest day that row has a finished answer for and
  * compared only with the uploads that also have a finished answer for that same day.
@@ -187,33 +216,59 @@ function lastFinishedAge(row: SameAgeRow): { age: AgeDay | null; sawFutureDay: b
  * Nothing here is a fixed number: the yardstick is the median of his own other uploads at
  * the same age. A table of one has nothing to compare against, so it abstains instead of
  * inventing a target.
+ *
+ * The click rate is used when it is there. When it is not (the reach report arrives days
+ * late), the share watched takes its place, and the reading says so rather than calling a
+ * title problem it cannot see. Only when neither is available does it fall back to views
+ * alone, and then it states the fact without claiming a cause.
  */
 export function readRow(row: SameAgeRow, all: SameAgeRow[]): Reading {
   const { age, sawFutureDay } = lastFinishedAge(row);
   // «لسه بدري» while any of the three days has not happened yet; «مش كفاية أرقام» only when
   // every day has passed and YouTube still has not reported one.
-  if (age === null) return { kind: sawFutureDay ? "too_early" : "not_enough", age: null, peers: 0 };
+  if (age === null) {
+    return { kind: sawFutureDay ? "too_early" : "not_enough", basis: "views", age: null, peers: 0 };
+  }
 
   const cell = row.cells[age];
-  if (cell.views === null || cell.ctr === null) return { kind: "not_enough", age, peers: 0 };
+  if (cell.views === null) return { kind: "not_enough", basis: "views", age, peers: 0 };
 
-  // Only uploads with the same finished day and both numbers can form the yardstick.
+  // Only uploads with the same finished day and a views number can form the yardstick.
   const peers = all.filter((other) => {
     if (other.videoId === row.videoId) return false;
     const c = other.cells[age];
-    return c.state === "ok" && c.views !== null && c.ctr !== null;
+    return c.state === "ok" && c.views !== null;
   });
-  if (peers.length < READING_MIN_PEERS) return { kind: "not_enough", age, peers: peers.length };
+  if (peers.length < READING_MIN_PEERS) {
+    return { kind: "not_enough", basis: "views", age, peers: peers.length };
+  }
 
-  const medianViews = median(peers.map((p) => p.cells[age].views as number));
-  const medianCtr = median(peers.map((p) => p.cells[age].ctr as number));
-  const viewsLow = medianViews > 0 && cell.views < medianViews * (1 - READING_MARGIN);
-  const ctrLow = medianCtr > 0 && cell.ctr < medianCtr * (1 - READING_MARGIN);
+  const viewsLow = isLow(cell.views, median(peers.map((p) => p.cells[age].views as number)));
 
-  if (viewsLow && ctrLow) return { kind: "weak", age, peers: peers.length };
-  if (viewsLow) return { kind: "distribution", age, peers: peers.length };
-  if (ctrLow) return { kind: "packaging", age, peers: peers.length };
-  return { kind: "fine", age, peers: peers.length };
+  // Click rate first: it is the only signal that can support a title verdict.
+  const ctrPeers = peers.filter((p) => p.cells[age].ctr !== null);
+  if (cell.ctr !== null && ctrPeers.length >= READING_MIN_PEERS) {
+    const ctrLow = isLow(cell.ctr, median(ctrPeers.map((p) => p.cells[age].ctr as number)));
+    const basis: ReadingBasis = "both";
+    if (viewsLow && ctrLow) return { kind: "weak", basis, age, peers: peers.length };
+    if (viewsLow) return { kind: "distribution", basis, age, peers: peers.length };
+    if (ctrLow) return { kind: "packaging", basis, age, peers: peers.length };
+    return { kind: "fine", basis, age, peers: peers.length };
+  }
+
+  // No click rate for that day: share watched answers whether the video holds people.
+  const pctPeers = peers.filter((p) => p.cells[age].avgViewPct !== null);
+  if (cell.avgViewPct !== null && pctPeers.length >= READING_MIN_PEERS) {
+    const pctLow = isLow(cell.avgViewPct, median(pctPeers.map((p) => p.cells[age].avgViewPct as number)));
+    const basis: ReadingBasis = "noCtr";
+    if (viewsLow && pctLow) return { kind: "weak", basis, age, peers: peers.length };
+    if (viewsLow) return { kind: "distribution", basis, age, peers: peers.length };
+    if (pctLow) return { kind: "retention", basis, age, peers: peers.length };
+    return { kind: "fine", basis, age, peers: peers.length };
+  }
+
+  // Views alone: say the fact, do not claim the cause.
+  return { kind: viewsLow ? "below" : "fine", basis: "views", age, peers: peers.length };
 }
 
 /**
@@ -241,6 +296,8 @@ export function buildSameAge(input: {
   asOf: string;
   now?: number;
   mock?: boolean;
+  /** What the reach report covered, so a missing click rate can explain itself. */
+  reachInfo?: { state: string; from: string | null; to: string | null } | null;
   warnings?: string[];
 }): SameAgeTable {
   const now = input.now ?? Date.now();
@@ -302,7 +359,7 @@ export function buildSameAge(input: {
       cells,
       viewsSoFar,
       // Filled in below, once every row exists: a reading needs the neighbours.
-      reading: { kind: "too_early", age: null, peers: 0 },
+      reading: { kind: "too_early", basis: "views", age: null, peers: 0 },
     };
   });
 
@@ -317,6 +374,7 @@ export function buildSameAge(input: {
     asOf: input.asOf,
     lastDataDay,
     ctrComplete: !sawViewsWithoutCtr,
+    reach: input.reachInfo ?? null,
     warnings: input.warnings ?? [],
   };
 }

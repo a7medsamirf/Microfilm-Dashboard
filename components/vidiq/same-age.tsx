@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { usePrefs } from "@/components/prefs";
 import { PanelNotice, useStudioJson } from "@/components/vidiq/studio-panel";
 import { extraFor, fill } from "@/components/vidiq/dashboard-extras-texts";
-import { fmtNumber, type Lang } from "@/lib/format";
+import { fmtNumber, fmtShortDate, type Lang } from "@/lib/format";
 import { SAME_AGE_DAYS, type AgeCell, type Reading, type SameAgeTable } from "@/lib/same-age";
 
 const mmss = (sec: number | null) => {
@@ -46,7 +46,7 @@ function DayCell({
   lang: Lang;
   tooYoung: string;
   notYet: string;
-  labels: { ctr: string; avd: string; pct: string };
+  labels: { ctr: string; avd: string; pct: string; ctrMissing: string };
 }) {
   if (cell.state !== "ok") {
     return (
@@ -70,7 +70,7 @@ function DayCell({
         className="flex flex-row flex-nowrap items-center justify-center gap-2 whitespace-nowrap"
         dir={lang === "ar" ? "rtl" : "ltr"}
       >
-        <span>
+        <span title={cell.ctr === null ? labels.ctrMissing : undefined}>
           <span className={tone}>{labels.ctr} </span>
           <span className="text-foreground/80 text-[11px] font-semibold tabular-nums">{percent(cell.ctr)}</span>
         </span>
@@ -91,22 +91,42 @@ function DayCell({
 const readingTone: Record<Reading["kind"], string> = {
   distribution: "text-warning",
   packaging: "text-warning",
+  retention: "text-warning",
+  below: "text-warning",
   weak: "text-destructive",
   fine: "text-success",
   too_early: "text-muted-foreground",
   not_enough: "text-muted-foreground",
 };
 
+/**
+ * The sentence for one reading.
+ *
+ * Which words are allowed depends on what the reading was made from: a title verdict needs
+ * the click rate, so when it is missing the line talks about views and share watched and
+ * stops there.
+ */
+function readingText(reading: Reading, x: ReturnType<typeof extraFor>): string {
+  if (reading.kind === "too_early") return x.saReadEarly;
+  if (reading.kind === "not_enough") return x.saReadEnough;
+  if (reading.basis === "views") {
+    return reading.kind === "below" ? x.saReadBelow : x.saReadFineViews;
+  }
+  if (reading.basis === "noCtr") {
+    if (reading.kind === "distribution") return x.saReadDistributionNoCtr;
+    if (reading.kind === "retention") return x.saReadRetention;
+    if (reading.kind === "weak") return x.saReadWeakNoCtr;
+    return x.saReadFineNoCtr;
+  }
+  if (reading.kind === "distribution") return x.saReadDistribution;
+  if (reading.kind === "packaging") return x.saReadPackaging;
+  if (reading.kind === "weak") return x.saReadWeak;
+  return x.saReadFine;
+}
+
 /** One short line under each row: what the numbers above it mean. */
 function ReadingLine({ reading, x }: { reading: Reading; x: ReturnType<typeof extraFor> }) {
-  const text = {
-    distribution: x.saReadDistribution,
-    packaging: x.saReadPackaging,
-    fine: x.saReadFine,
-    weak: x.saReadWeak,
-    too_early: x.saReadEarly,
-    not_enough: x.saReadEnough,
-  }[reading.kind];
+  const text = readingText(reading, x);
 
   return (
     <span className={`flex items-start gap-1.5 text-[11px] leading-snug ${readingTone[reading.kind]}`}>
@@ -181,7 +201,7 @@ export function SameAge({ limit = 6 }: { limit?: number }) {
                             lang={lang}
                             tooYoung={x.saTooYoung}
                             notYet={x.saNotYet}
-                            labels={{ ctr: x.saColCtr, avd: x.saColAvd, pct: x.saColPct }}
+                            labels={{ ctr: x.saColCtr, avd: x.saColAvd, pct: x.saColPct, ctrMissing: x.saCtrMissing }}
                           />
                         </TableCell>
                       ))}
@@ -200,7 +220,16 @@ export function SameAge({ limit = 6 }: { limit?: number }) {
               <p>{x.saCellLegend}</p>
               <p>{x.saReadLegend}</p>
               <p>{x.saNote}</p>
-              {data.ctrComplete ? null : <p>{x.saNoCtr}</p>}
+              {data.ctrComplete ? null : (
+                <p>
+                  {data.reach?.from && data.reach?.to
+                    ? fill(x.saReachWindow, {
+                        from: fmtShortDate(data.reach.from, lang),
+                        to: fmtShortDate(data.reach.to, lang),
+                      })
+                    : x.saReachNone}
+                </p>
+              )}
               {data.mock ? <p>{x.saMockNote}</p> : null}
             </div>
           </div>
