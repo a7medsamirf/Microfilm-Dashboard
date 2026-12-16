@@ -31,6 +31,7 @@ import type { ChannelMetrics, ThresholdRow, VideoRow } from "@/lib/types";
 import { classifyVideos } from "@/lib/video-kind";
 import { getVideos, ytConfigured } from "@/lib/youtube";
 import { currentSession } from "@/lib/access";
+import { addDays as addDaysPT, analyticsEnd } from "@/lib/pt";
 
 const ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports";
 const API = "https://www.googleapis.com/youtube/v3";
@@ -42,8 +43,6 @@ const TTL_SECONDS = Math.max(5, HOME_CACHE_MINUTES) * 60;
 const memory = new Map<string, { at: number; core: AnalyticsCore }>();
 
 const n = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
-const dayStr = (d: Date) => d.toISOString().slice(0, 10);
-const addDays = (d: Date, days: number) => new Date(d.getTime() + days * 86400_000);
 
 export interface AnalyticsCore {
   metrics: ChannelMetrics;
@@ -202,9 +201,11 @@ async function videoKinds(ids: string[]): Promise<Map<string, ContentKind>> {
 /* ------------------------------------------------------------------ analytics */
 
 async function loadAnalytics(token: string, channel: { id: string; title: string }): Promise<AnalyticsCore | null> {
-  const end = addDays(new Date(), -1); // Analytics lags 1-2 days
-  const win28 = { startDate: dayStr(addDays(end, -27)), endDate: dayStr(end) };
-  const win365 = { startDate: dayStr(addDays(end, -364)), endDate: dayStr(end) };
+  // Analytics days are Pacific-Time days and lag 48-72 hours, so the window ends yesterday
+  // in Pacific Time rather than yesterday in UTC.
+  const end = analyticsEnd();
+  const win28 = { startDate: addDaysPT(end, -27), endDate: end };
+  const win365 = { startDate: addDaysPT(end, -364), endDate: end };
 
   const [daily, types28, types365, perVideoRows, countries, ageRows, chan] = await Promise.all([
     query(token, {
@@ -403,7 +404,7 @@ async function loadAnalytics(token: string, channel: { id: string; title: string
     thresholds,
     videos,
     days,
-    audience: audienceRows.length ? { rows: audienceRows, source: "api", asOf: dayStr(end) } : EMPTY_AUDIENCE,
+    audience: audienceRows.length ? { rows: audienceRows, source: "api", asOf: end } : EMPTY_AUDIENCE,
     notes: [
       "الأرقام دي من YouTube Analytics مباشرة للقناة المختارة فوق، آخر 28 يوم.",
       "ساعات الفيديوهات الطويلة مقسومة بنسبة آخر 28 يوم (يوتيوب مابيرجّعش تقسيم يومي).",
@@ -417,7 +418,7 @@ async function loadAnalytics(token: string, channel: { id: string; title: string
           ]
         : []),
     ],
-    asOf: dayStr(end),
+    asOf: end,
     title,
   };
 }

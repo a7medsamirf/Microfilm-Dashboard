@@ -9,6 +9,7 @@ import { getSession, googleConfig, refreshAccessToken, refreshTokenFor, studioMo
 import { getVideoInsight, loadReach, mockVideoInsight, type VideoInsight } from "@/lib/studio";
 import { getOwnUploads, parseDuration } from "@/lib/youtube";
 import { demoWithoutSession } from "@/lib/access";
+import { addDays as addDaysPT, analyticsEnd } from "@/lib/pt";
 
 /** The periods the page offers. Anything else falls back to 28. */
 export const VIDEO_STATS_PERIODS = [7, 28, 90, 365] as const;
@@ -87,6 +88,8 @@ export type VideoStatsState =
   | { kind: "ready"; data: VideoStatsData; email: string }
   | { kind: "error"; code: string; message: string; email: string };
 
+// The mock generators below work in Date arithmetic relative to today; the live windows use
+// Pacific-Time days (lib/pt).
 const dayStr = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86400_000);
 const num = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
@@ -231,10 +234,10 @@ const kindByDuration = (durationSec: number): "short" | "long" | null => {
 };
 
 export async function loadVideoStats(token: string, days: number): Promise<VideoStatsData> {
-  // Analytics lags a day or two, so the window ends yesterday, like the studio page.
-  const end = addDays(new Date(), -1);
-  const start = addDays(end, -(days - 1));
-  const win = { startDate: dayStr(start), endDate: dayStr(end) };
+  // Analytics days are Pacific-Time days and lag 48-72 hours: the window ends yesterday in
+  // Pacific Time, not yesterday in UTC.
+  const end = analyticsEnd();
+  const win = { startDate: addDaysPT(end, -(days - 1)), endDate: end };
   const warnings: string[] = [];
 
   const raw: Record<string, string | number>[] = [];
@@ -541,9 +544,8 @@ const emptyRow = (id: string): VideoStatRow => ({
 
 export async function loadOneVideo(token: string, days: number, videoId: string): Promise<OneVideoStats> {
   const { getVideoInsight } = await import("@/lib/studio");
-  const end = addDays(new Date(), -1);
-  const start = addDays(end, -(days - 1));
-  const win = { startDate: dayStr(start), endDate: dayStr(end) };
+  const end = analyticsEnd();
+  const win = { startDate: addDaysPT(end, -(days - 1)), endDate: end };
   const warnings: string[] = [];
   const filter = `video==${videoId}`;
 

@@ -14,6 +14,7 @@ import { First30 } from "@/components/vidiq/first30";
 import { ContentSplit } from "@/components/vidiq/content-split";
 import { PublishInsight } from "@/components/vidiq/publish-insight";
 import { First48Alert } from "@/components/vidiq/first48-alert";
+import { SameAge } from "@/components/vidiq/same-age";
 import type { First48Report } from "@/lib/first48";
 import type { AudienceData } from "@/lib/audience";
 import type { TopicsStatus } from "@/lib/home-data";
@@ -86,6 +87,9 @@ export function DashboardShell({
 
       <Hero data={data} lang={lang} t={t} />
       <KpiGrid data={data} lang={lang} t={t} />
+
+      {/* The morning read: the last uploads side by side at the same age, before anything else. */}
+      <SameAge />
 
       <ActionsToday />
 

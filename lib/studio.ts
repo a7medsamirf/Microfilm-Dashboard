@@ -6,6 +6,8 @@ import { gunzipSync } from "node:zlib";
 import { getSession, googleConfig, refreshAccessToken, refreshTokenFor, studioMock } from "@/lib/google-auth";
 import { parseDuration } from "@/lib/youtube";
 import { demoWithoutSession } from "@/lib/access";
+import { tokenKey } from "@/lib/cache-key";
+import { addDays as addDaysPT, analyticsEnd } from "@/lib/pt";
 
 export interface DayRow {
   date: string;
@@ -90,6 +92,23 @@ export interface ReachVideo {
   clicks: number;
   ctr: number;
 }
+/**
+ * One video's reach on one day.
+ *
+ * The per-video totals below answer "how did this video do over the whole window". The
+ * same-age panel needs the daily rows instead: a video's CTR on its first day cannot be
+ * recovered from a total, and comparing two uploads at the same age is the whole point of
+ * that table. The rows are already parsed per day per video for the daily totals, so this
+ * only keeps what was being thrown away.
+ */
+export interface ReachVideoDay {
+  videoId: string;
+  /** YYYY-MM-DD, as the report writes it (Pacific Time, like every Analytics day). */
+  date: string;
+  impressions: number;
+  clicks: number;
+  ctr: number;
+}
 export interface ReachData {
   state: "none" | "creating" | "waiting" | "ok" | "error";
   jobId?: string;
@@ -99,6 +118,8 @@ export interface ReachData {
   window?: { from: string; to: string };
   days: ReachDay[];
   videos: ReachVideo[];
+  /** Per video, per day. Empty when the report could not be read. */
+  videoDays: ReachVideoDay[];
   totals: { impressions: number; clicks: number; ctr: number };
   /** True when the answer came from the in-process cache. */
   cached: boolean;
@@ -143,6 +164,8 @@ export type StudioState =
   | { kind: "ready"; data: StudioData; email: string }
   | { kind: "error"; code: string; message: string; email: string };
 
+// Live windows are built from Pacific-Time days (lib/pt); the local pair below stays for
+// the mock generators, which only need plausible timestamps relative to today.
 const dayStr = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86400_000);
 
@@ -187,8 +210,10 @@ function totalsOf(rows: DayRow[], avgSec: number): Totals {
 const n = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
 
 async function loadLive(token: string): Promise<StudioData> {
-  const end = addDays(new Date(), -1); // Analytics data lags ~1-2 days
-  const range = { end: dayStr(end), start28: dayStr(addDays(end, -27)), start365: dayStr(addDays(end, -364)) };
+  // Analytics days are Pacific-Time days and lag 48-72 hours behind, so the window ends
+  // yesterday in Pacific Time rather than yesterday in UTC.
+  const end = analyticsEnd();
+  const range = { end, start28: addDaysPT(end, -27), start365: addDaysPT(end, -364) };
   const warnings: string[] = [];
   const w = (label: string) => (e: unknown) => {
     warnings.push(`${label}: ${e instanceof Error ? e.message : String(e)}`);
@@ -342,7 +367,7 @@ async function loadLive(token: string): Promise<StudioData> {
 // ---------- Reporting API (bulk reports): status only ----------
 
 const REPORTING = "https://youtubereporting.googleapis.com/v1";
-export const REPORT_TYPE = "channel_basic_a2";
+export const REPORT_TYPE = "channel_basic_a3";
 
 async function loadReporting(token: string): Promise<ReportingInfo> {
   try {
@@ -385,8 +410,8 @@ export const VIDEO_ID_RE = /^[A-Za-z0-9_-]{4,20}$/;
 export const INSIGHT_DAYS = 28;
 
 function windowOf(days: number) {
-  const end = addDays(new Date(), -1);
-  return { startDate: dayStr(addDays(end, -(days - 1))), endDate: dayStr(end) };
+  const end = analyticsEnd();
+  return { startDate: addDaysPT(end, -(days - 1)), endDate: end };
 }
 
 /** Duration + publish date + title of one video (1 quota unit, same OAuth token). */
@@ -556,18 +581,33 @@ export async function getVideoInsight(token: string, videoId: string, days = INS
 
 /** Thumbnail impressions + CTR, from its own daily report type (a separate job). */
 export const REACH_REPORT_TYPE = "channel_reach_basic_a1";
-/** Daily files read per answer. Kept small: there is no database, so nothing is stored between answers. */
-export const REACH_MAX_REPORTS = 14;
+/**
+ * Daily files read per answer.
+ *
+ * Was 14. The same-age table needs a video's CTR on its first three days, and with one or
+ * two uploads a week the fourth-newest upload is often three weeks old: at 14 files its
+ * day-1 reach row had already fallen out of the window, so the comparison lost CTR for
+ * exactly the older uploads it exists to compare. 30 files cover a month of uploads, and
+ * each file is a few KB of one row per video per day.
+ */
+export const REACH_MAX_REPORTS = 30;
 const REACH_TTL_MS = 30 * 60_000;
 
-let reachCache: { at: number; data: ReachData } | null = null;
+/**
+ * One cached reach answer per channel.
+ *
+ * This used to be a single module-level value, so the second channel in the header
+ * switcher was served the first channel's impressions and CTR for up to half an hour.
+ * Keyed by the access token, which belongs to exactly one channel.
+ */
+const reachCache = new Map<string, { at: number; data: ReachData }>();
 /** The reach report needs its own job; remember when we last tried to create it. */
 let reachJobAttemptAt = 0;
 const REACH_JOB_RETRY_MS = 6 * 60 * 60_000;
 
 /** Test hook: forget the in-process reach cache. */
 export function clearReachCache(): void {
-  reachCache = null;
+  reachCache.clear();
 }
 
 function parseCsv(raw: string): string[][] {
@@ -617,6 +657,7 @@ async function fetchReach(token: string): Promise<ReachData> {
     reports: 0,
     days: [],
     videos: [],
+    videoDays: [],
     totals: { impressions: 0, clicks: 0, ctr: 0 },
     cached: false,
   };
@@ -649,6 +690,9 @@ async function fetchReach(token: string): Promise<ReachData> {
 
     const byDay = new Map<string, { impressions: number; clicks: number }>();
     const byVideo = new Map<string, { impressions: number; clicks: number }>();
+    // The same rows, kept per video per day: the same-age table reads a video's CTR on its
+    // own first days, which a window total cannot give back.
+    const byVideoDay = new Map<string, { impressions: number; clicks: number }>();
     for (const csv of csvs) {
       if (!csv) continue;
       const rows = parseCsv(csv);
@@ -671,6 +715,9 @@ async function fetchReach(token: string): Promise<ReachData> {
         if (vid) {
           const vv = byVideo.get(vid) ?? { impressions: 0, clicks: 0 };
           byVideo.set(vid, { impressions: vv.impressions + impressions, clicks: vv.clicks + clicks });
+          const vk = `${vid}|${day}`;
+          const vd = byVideoDay.get(vk) ?? { impressions: 0, clicks: 0 };
+          byVideoDay.set(vk, { impressions: vd.impressions + impressions, clicks: vd.clicks + clicks });
         }
       }
     }
@@ -706,6 +753,16 @@ async function fetchReach(token: string): Promise<ReachData> {
       latestEnd: ends[ends.length - 1],
       window: days.length ? { from: days[0].date, to: days[days.length - 1].date } : undefined,
       days,
+      videoDays: [...byVideoDay.entries()].map(([k, v]) => {
+        const split = k.indexOf("|");
+        return {
+          videoId: k.slice(0, split),
+          date: k.slice(split + 1),
+          impressions: Math.round(v.impressions),
+          clicks: Math.round(v.clicks),
+          ctr: v.impressions ? (v.clicks / v.impressions) * 100 : 0,
+        };
+      }),
       videos: topVideos.map(([id, v]) => ({
         id,
         title: titles.get(id) ?? id,
@@ -727,9 +784,11 @@ async function fetchReach(token: string): Promise<ReachData> {
  * simply downloads the newest daily files again.
  */
 export async function loadReach(token: string): Promise<ReachData> {
-  if (reachCache && Date.now() - reachCache.at < REACH_TTL_MS) return { ...reachCache.data, cached: true };
+  const key = tokenKey(token);
+  const hit = reachCache.get(key);
+  if (hit && Date.now() - hit.at < REACH_TTL_MS) return { ...hit.data, cached: true };
   const data = await fetchReach(token);
-  reachCache = { at: Date.now(), data };
+  reachCache.set(key, { at: Date.now(), data });
   return data;
 }
 
@@ -948,6 +1007,9 @@ export function mockReach(): ReachData {
     window: { from: days[0].date, to: days[days.length - 1].date },
     days,
     videos,
+    // The mock videos only carry window totals; the same-age panel falls back to its own
+    // fixture when it runs in mock mode.
+    videoDays: [],
     totals: { impressions, clicks, ctr: impressions ? (clicks / impressions) * 100 : 0 },
     cached: false,
   };

@@ -11,9 +11,9 @@ import { getSession, googleConfig, refreshAccessToken, refreshTokenFor, studioMo
 import { getRetention } from "@/lib/studio";
 import { loadVideoStats, mockVideoStats, type VideoStatRow } from "@/lib/video-table";
 import { demoWithoutSession } from "@/lib/access";
+import { tokenKey } from "@/lib/cache-key";
+import { addDays as addDaysPT, analyticsEnd, analyticsWindow } from "@/lib/pt";
 
-const dayStr = (d: Date) => d.toISOString().slice(0, 10);
-const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86400_000);
 const num = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -42,8 +42,8 @@ async function query(token: string, params: Record<string, string>): Promise<Rec
 }
 
 function windowOf(days: number) {
-  const end = addDays(new Date(), -1);
-  return { startDate: dayStr(addDays(end, -(days - 1))), endDate: dayStr(end) };
+  // Analytics days are Pacific-Time days: a UTC window is off by one for part of every day.
+  return analyticsWindow(days);
 }
 
 // ---------- 1) what to do today ----------
@@ -165,9 +165,9 @@ async function risingTerm(
   token: string,
   warnings: string[],
 ): Promise<{ term: string; views: number; growth: number } | null> {
-  const end = addDays(new Date(), -1);
-  const recent = { startDate: dayStr(addDays(end, -6)), endDate: dayStr(end) };
-  const before = { startDate: dayStr(addDays(end, -13)), endDate: dayStr(addDays(end, -7)) };
+  const end = analyticsEnd();
+  const recent = { startDate: addDaysPT(end, -6), endDate: end };
+  const before = { startDate: addDaysPT(end, -13), endDate: addDaysPT(end, -7) };
   const base = {
     dimensions: "insightTrafficSourceDetail",
     metrics: "views",
@@ -422,10 +422,10 @@ export function mockFirst30(days: number): First30Data {
 }
 
 export function mockContentSplit(days: number): SplitData {
-  const end = addDays(new Date(), -1);
+  const end = analyticsEnd();
   return {
     mock: true,
-    period: { days, start: dayStr(addDays(end, -(days - 1))), end: dayStr(end) },
+    period: { days, start: addDaysPT(end, -(days - 1)), end },
     rows: [
       { type: "VIDEO_ON_DEMAND", views: 2405, hours: 243.6, avgViewSec: 365, avgViewPct: 39.3, subsGained: 29, subsLost: 12 },
       { type: "SHORTS", views: 1840, hours: 62.1, avgViewSec: 121, avgViewPct: 61.4, subsGained: 18, subsLost: 4 },
@@ -455,7 +455,7 @@ export async function getActionsState(days: number): Promise<ActionsState> {
   if (!rt) return { kind: "error", code: "no_refresh", message: "no_refresh", email: session.email };
   try {
     const token = await refreshAccessToken(rt);
-    return { kind: "ready", data: await cached(`actions:${days}`, TTL, () => loadActions(token, days)), email: session.email };
+    return { kind: "ready", data: await cached(`actions:${days}:${tokenKey(token)}`, TTL, () => loadActions(token, days)), email: session.email };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return { kind: "error", code: message === "invalid_grant" ? "invalid_grant" : "api", message, email: session.email };
@@ -496,7 +496,7 @@ async function stateFor<T>(
   if (!rt) return { kind: "error", code: "no_refresh", message: "no_refresh", email: session.email };
   try {
     const token = await refreshAccessToken(rt);
-    return { kind: "ready", data: await cached(`${key}:${days}`, TTL, () => loader(token, days)), email: session.email };
+    return { kind: "ready", data: await cached(`${key}:${days}:${tokenKey(token)}`, TTL, () => loader(token, days)), email: session.email };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return { kind: "error", code: message === "invalid_grant" ? "invalid_grant" : "api", message, email: session.email };
