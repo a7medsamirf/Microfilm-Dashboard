@@ -222,30 +222,47 @@ export function mockSameAge(limit = SAME_AGE_LIMIT): SameAgeTable {
     "المصعد اللي حبسهم مع زومبي",
     "الجزيرة اللي كل اللي فيها متهم",
   ];
+  // The newest upload went up today, so it has no finished day: the panel should abstain
+  // on it rather than invent a reading. The rest are spaced so each of the four readings
+  // shows up once, which is what makes the fixture worth looking at.
+  const shape = [
+    { views: 0, ctr: 0 }, // 0: too early
+    { views: 0.5, ctr: 1.6 }, // 1: clicks high, views low -> distribution
+    { views: 1.75, ctr: 0.55 }, // 2: views high, clicks low -> title and thumbnail
+    { views: 1.3, ctr: 1.3 }, // 3: both fine
+    { views: 0.55, ctr: 0.6 }, // 4: both weak
+    { views: 1.3, ctr: 1.1 }, // 5: both fine
+  ];
+  const BASE_VIEWS = 300;
+  const BASE_CTR = 3.2;
+
   const videos: SameAgeVideo[] = titles.slice(0, limit).map((title, i) => ({
     id: `mock${i}`,
     title,
-    publishedAt: new Date(now - (2 + i * 6) * 86_400_000 - 6 * 3_600_000).toISOString(),
+    publishedAt: new Date(now - (i === 0 ? 0.4 : 2 + (i - 1) * 6) * 86_400_000).toISOString(),
   }));
+
   const analytics: AnalyticsVideoDay[] = [];
   const reach: ReachVideoDay[] = [];
   videos.forEach((video, i) => {
+    const factors = shape[i] ?? shape[shape.length - 1];
+    if (factors.views === 0) return; // nothing reported yet
     const pubDay = ptDay(new Date(video.publishedAt));
-    const base = [435, 318, 262, 214, 176, 140][i] ?? 120;
     for (let age = 1; age <= 3; age++) {
       const day = addDays(pubDay, age - 1);
-      const views = Math.round(base * Math.pow(0.82, age - 1) * (1 + i * 0.18));
+      const views = Math.round(BASE_VIEWS * factors.views * Math.pow(0.82, age - 1));
       analytics.push({
         videoId: video.id,
         day,
         views,
-        avgViewSec: 233 - i * 8 + age * 4,
-        avgViewPct: 30.1 - i * 1.4 + age * 1.2,
+        avgViewSec: Math.round(233 + age * 4),
+        avgViewPct: Math.round((30 + age * 1.2) * 10) / 10,
       });
-      const impressions = Math.round(views * (16 + i * 3));
-      const ctr = 3 + i * 0.4 - (age - 1) * 0.3;
+      const impressions = Math.round(views * 16);
+      const ctr = Math.round((BASE_CTR * factors.ctr - (age - 1) * 0.2) * 100) / 100;
       reach.push({ videoId: video.id, date: day, impressions, clicks: Math.round((impressions * ctr) / 100), ctr });
     }
   });
+
   return buildSameAge({ videos, analytics, reach, asOf, mock: true, warnings: [] });
 }

@@ -85,6 +85,38 @@ export interface SameAgeRow {
   cells: Record<AgeDay, AgeCell>;
   /** Views across the ages the table could see. Averages are not summed: see the note above. */
   viewsSoFar: number;
+  /** What the numbers mean, read against the other uploads at the same day. */
+  reading: Reading;
+}
+
+/**
+ * The one-line reading of a row.
+ *
+ * Two things go wrong with a new upload and they have different cures, which is the whole
+ * reason this line exists: if people who see it click, the video is fine and needs reach;
+ * if it reaches plenty of people and they do not click, the title and the thumbnail are
+ * the problem. Telling those apart on day one is worth more than any total.
+ */
+export type ReadingKind =
+  /** Clicks at or above the others, views below: it pleases the people who see it. */
+  | "distribution"
+  /** Views at or above the others, clicks below: it is being shown and not clicked. */
+  | "packaging"
+  /** Not below the others on either: nothing to do. */
+  | "fine"
+  /** Below the others on both: not reaching people, and not persuading the ones it reaches. */
+  | "weak"
+  /** No finished day to read yet. */
+  | "too_early"
+  /** A day exists but not enough neighbours to compare against, or a number is missing. */
+  | "not_enough";
+
+export interface Reading {
+  kind: ReadingKind;
+  /** The age the reading was made at. Null when there was nothing to read. */
+  age: AgeDay | null;
+  /** How many other uploads the comparison used. */
+  peers: number;
 }
 
 export interface SameAgeTable {
@@ -114,6 +146,75 @@ const emptyCell = (state: CellState): AgeCell => ({
 });
 
 const key = (videoId: string, day: string) => `${videoId}|${day}`;
+
+/**
+ * A comparison has to tolerate noise.
+ *
+ * A side counts as "below the others" only when it is at least this far under the median.
+ * Without a margin, 4.6% against 4.5% would be announced as a thumbnail problem, and a
+ * line that fires on noise teaches him to ignore it.
+ */
+export const READING_MARGIN = 0.1;
+/** Two other uploads is the fewest a median means anything from. */
+export const READING_MIN_PEERS = 2;
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  if (sorted.length === 0) return 0;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * The newest day this row has a finished answer for, and whether the rest are days that
+ * have not happened yet rather than days YouTube has not reported.
+ */
+function lastFinishedAge(row: SameAgeRow): { age: AgeDay | null; sawFutureDay: boolean } {
+  let age: AgeDay | null = null;
+  let sawFutureDay = false;
+  for (const candidate of SAME_AGE_DAYS) {
+    const cell = row.cells[candidate];
+    if (cell.state === "ok") age = candidate;
+    else if (cell.state === "too_young") sawFutureDay = true;
+  }
+  return { age, sawFutureDay };
+}
+
+/**
+ * One row's reading, taken at the newest day that row has a finished answer for and
+ * compared only with the uploads that also have a finished answer for that same day.
+ *
+ * Nothing here is a fixed number: the yardstick is the median of his own other uploads at
+ * the same age. A table of one has nothing to compare against, so it abstains instead of
+ * inventing a target.
+ */
+export function readRow(row: SameAgeRow, all: SameAgeRow[]): Reading {
+  const { age, sawFutureDay } = lastFinishedAge(row);
+  // «لسه بدري» while any of the three days has not happened yet; «مش كفاية أرقام» only when
+  // every day has passed and YouTube still has not reported one.
+  if (age === null) return { kind: sawFutureDay ? "too_early" : "not_enough", age: null, peers: 0 };
+
+  const cell = row.cells[age];
+  if (cell.views === null || cell.ctr === null) return { kind: "not_enough", age, peers: 0 };
+
+  // Only uploads with the same finished day and both numbers can form the yardstick.
+  const peers = all.filter((other) => {
+    if (other.videoId === row.videoId) return false;
+    const c = other.cells[age];
+    return c.state === "ok" && c.views !== null && c.ctr !== null;
+  });
+  if (peers.length < READING_MIN_PEERS) return { kind: "not_enough", age, peers: peers.length };
+
+  const medianViews = median(peers.map((p) => p.cells[age].views as number));
+  const medianCtr = median(peers.map((p) => p.cells[age].ctr as number));
+  const viewsLow = medianViews > 0 && cell.views < medianViews * (1 - READING_MARGIN);
+  const ctrLow = medianCtr > 0 && cell.ctr < medianCtr * (1 - READING_MARGIN);
+
+  if (viewsLow && ctrLow) return { kind: "weak", age, peers: peers.length };
+  if (viewsLow) return { kind: "distribution", age, peers: peers.length };
+  if (ctrLow) return { kind: "packaging", age, peers: peers.length };
+  return { kind: "fine", age, peers: peers.length };
+}
 
 /**
  * The publish day a video's age is counted from.
@@ -200,8 +301,14 @@ export function buildSameAge(input: {
       hoursSince,
       cells,
       viewsSoFar,
+      // Filled in below, once every row exists: a reading needs the neighbours.
+      reading: { kind: "too_early", age: null, peers: 0 },
     };
   });
+
+  // The readings are computed after the loop because each one is measured against the
+  // other rows at the same age, not against a number written down in advance.
+  for (const row of rows) row.reading = readRow(row, rows);
 
   return {
     mock: input.mock === true,
