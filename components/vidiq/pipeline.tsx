@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
   ArrowLeft,
   ArrowRight,
+  Clock,
   ExternalLink,
   GripVertical,
   KanbanSquare,
@@ -42,19 +43,26 @@ export const pipelineTexts = {
     addDemandHint: "من صفحة الكلمات",
     addNote: "ملاحظة (اختياري)",
     add: "أضف كارت",
+    addStage: "هيبدأ في",
+    addHere: "ضيف كارت هنا",
     stageIdea: "فكرة",
     stageScript: "سكريبت",
     stageVoice: "صوت",
     stageEdit: "مونتاج",
     stageUploaded: "مرفوع",
-    emptyColumn: "مفيش كروت هنا",
+    descIdea: "أفلام لسه بتفكر فيها، ومحتاجة قرار تبدأ ولا لأ.",
+    descScript: "أفلام بتكتب سكريبتها دلوقتي.",
+    descVoice: "السكريبت خلص ومستني التسجيل.",
+    descEdit: "الصوت متسجل، فاضل المونتاج.",
+    descUploaded: "نزلت على القناة. حط اللينك عشان أرقامها توصلك.",
     demandLabel: "طلب",
     noDemand: "مفيش طلب مسجّل",
     stuck: "واقف من {n} يوم",
+    stuckHint: "حرّكه لللي بعده أو بطّل شغل عليه",
     today: "النهاردة",
     days: "من {n} يوم",
-    moveNext: "انقل لللي بعده",
-    movePrev: "رجّعه لللي قبله",
+    moveNext: "انقل لـ {stage}",
+    movePrev: "رجّعه",
     remove: "امسح الكارت",
     stats: "إحصائيات الفيديو",
     pasteLink: "الصق لينك الفيديو",
@@ -68,8 +76,9 @@ export const pipelineTexts = {
     totalFew: "{n} كروت في الخط",
     totalMany: "{n} كارت في الخط",
     totalNone: "مفيش كروت في الخط",
-    hint: "اسحب الكارت للعمود اللي بعده، أو استخدم السهمين. أول ما الفيديو يترفع حط اللينك في كارت «مرفوع» عشان يوصلك بإحصائياته.",
+    hint: "اسحب الكارت للعمود اللي بعده، أو دوس «انقل لـ» اللي جواه. أول ما الفيديو يترفع حط اللينك في كارت «مرفوع» عشان يوصلك بإحصائياته.",
     ownNote: "عندك نسخة من الفيلم ده بالفعل — شوف الفيديو قبل ما تعمله تاني.",
+    step: "المرحلة {n} من {total}",
   },
   en: {
     title: "Pipeline",
@@ -81,18 +90,25 @@ export const pipelineTexts = {
     addDemandHint: "from the keyword page",
     addNote: "Note (optional)",
     add: "Add card",
+    addStage: "Starts in",
+    addHere: "Add a card here",
     stageIdea: "Idea",
     stageScript: "Script",
     stageVoice: "Voice",
     stageEdit: "Edit",
     stageUploaded: "Uploaded",
-    emptyColumn: "No cards here",
+    descIdea: "Films you are still thinking about, that need a yes or a no.",
+    descScript: "Films whose script you are writing now.",
+    descVoice: "Script done, waiting to be recorded.",
+    descEdit: "Voice is recorded, the edit is what is left.",
+    descUploaded: "Live on the channel. Paste the link so its numbers come through.",
     demandLabel: "demand",
     noDemand: "No demand score yet",
     stuck: "Stuck {n} days",
+    stuckHint: "Move it on, or drop it",
     today: "Today",
     days: "{n}d in stage",
-    moveNext: "Move forward",
+    moveNext: "Move to {stage}",
     movePrev: "Move back",
     remove: "Delete card",
     stats: "Video stats",
@@ -107,10 +123,61 @@ export const pipelineTexts = {
     totalFew: "{n} cards in the pipeline",
     totalMany: "{n} cards in the pipeline",
     totalNone: "No cards in the pipeline",
-    hint: "Drag a card to the next column, or use the arrows. Once the video is up, paste its link into the card in Uploaded so it connects to its stats.",
+    hint: "Drag a card to the next column, or press the «Move to» button on it. Once the video is up, paste its link into the card in Uploaded so it connects to its stats.",
     ownNote: "You already have this film — open your video before making it again.",
+    step: "Stage {n} of {total}",
   },
 } as const;
+
+/**
+ * A colour per stage, carried through the column, the count and the card's edge.
+ *
+ * The five are a progression, not five unrelated colours: slate for something not started,
+ * blue while writing, teal once the voice exists, amber while it is being cut, green when it
+ * is up. They are picked so the pairs a red-green colour deficiency confuses (teal against
+ * green, amber against green) are never the only difference: every column also carries its
+ * number, 1 to 5, so the order is readable without seeing the hue at all.
+ */
+const STAGE_STYLE: Record<
+  Stage,
+  { chip: string; bar: string; text: string; soft: string; edge: string }
+> = {
+  idea: {
+    chip: "bg-slate-500/15 text-slate-700 dark:text-slate-300",
+    bar: "bg-slate-500",
+    text: "text-slate-700 dark:text-slate-300",
+    soft: "bg-slate-500/10",
+    edge: "border-s-slate-500",
+  },
+  script: {
+    chip: "bg-blue-500/15 text-blue-700 dark:text-blue-300",
+    bar: "bg-blue-500",
+    text: "text-blue-700 dark:text-blue-300",
+    soft: "bg-blue-500/10",
+    edge: "border-s-blue-500",
+  },
+  voice: {
+    chip: "bg-teal-500/15 text-teal-700 dark:text-teal-300",
+    bar: "bg-teal-500",
+    text: "text-teal-700 dark:text-teal-300",
+    soft: "bg-teal-500/10",
+    edge: "border-s-teal-500",
+  },
+  edit: {
+    chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+    bar: "bg-amber-500",
+    text: "text-amber-700 dark:text-amber-300",
+    soft: "bg-amber-500/10",
+    edge: "border-s-amber-500",
+  },
+  uploaded: {
+    chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+    bar: "bg-emerald-500",
+    text: "text-emerald-700 dark:text-emerald-300",
+    soft: "bg-emerald-500/10",
+    edge: "border-s-emerald-500",
+  },
+};
 
 const MIRROR_KEY = "microfilm.pipeline.v1";
 
@@ -147,6 +214,14 @@ const STAGE_LABEL = {
   uploaded: "stageUploaded",
 } as const;
 
+const STAGE_DESC = {
+  idea: "descIdea",
+  script: "descScript",
+  voice: "descVoice",
+  edit: "descEdit",
+  uploaded: "descUploaded",
+} as const;
+
 export function PipelineBoard() {
   const { lang } = usePrefs();
   const text = pipelineTexts[lang];
@@ -160,8 +235,12 @@ export function PipelineBoard() {
   const [film, setFilm] = useState("");
   const [demand, setDemand] = useState("");
   const [note, setNote] = useState("");
+  const [addStage, setAddStage] = useState<Stage>("idea");
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<Stage | null>(null);
+
+  const filmInput = useRef<HTMLInputElement | null>(null);
+  const formTop = useRef<HTMLFormElement | null>(null);
 
   const apply = useCallback((next: PipelineCard[], kind: StoreKind) => {
     setCards(next);
@@ -238,12 +317,22 @@ export function PipelineBoard() {
     e.preventDefault();
     const name = film.trim();
     if (!name || busy) return;
-    const ok = await send({ action: "create", card: { film: name, demand: demand === "" ? null : demand, note } });
+    const ok = await send({
+      action: "create",
+      card: { film: name, demand: demand === "" ? null : demand, note, stage: addStage },
+    });
     if (ok) {
       setFilm("");
       setDemand("");
       setNote("");
     }
+  };
+
+  /** The empty column's button: put the form into that stage and go straight to the field. */
+  const startIn = (stage: Stage) => {
+    setAddStage(stage);
+    formTop.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => filmInput.current?.focus(), 120);
   };
 
   const move = (card: PipelineCard, stage: Stage | null) => {
@@ -273,41 +362,71 @@ export function PipelineBoard() {
 
       <Card>
         <CardContent className="space-y-3 p-4">
-          <form onSubmit={add} className="flex flex-wrap items-end gap-2">
-            <label className="min-w-[180px] flex-1 space-y-1">
-              <span className="text-muted-foreground block text-[11px] font-bold">{text.addFilm}</span>
-              <input
-                value={film}
-                onChange={(e) => setFilm(e.target.value)}
-                placeholder={text.addFilmHint}
-                className="bg-background border-border/80 focus:border-brand w-full rounded-xl border px-3 py-2 text-sm outline-none"
-                dir="auto"
-              />
-            </label>
-            <label className="w-32 space-y-1">
-              <span className="text-muted-foreground block text-[11px] font-bold">{text.addDemand}</span>
-              <input
-                value={demand}
-                onChange={(e) => setDemand(e.target.value.replace(/[^\d]/g, "").slice(0, 3))}
-                placeholder={text.addDemandHint}
-                inputMode="numeric"
-                className="bg-background border-border/80 focus:border-brand w-full rounded-xl border px-3 py-2 text-sm tabular-nums outline-none"
-              />
-            </label>
-            <label className="min-w-[160px] flex-1 space-y-1">
-              <span className="text-muted-foreground block text-[11px] font-bold">{text.addNote}</span>
-              <input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                className="bg-background border-border/80 focus:border-brand w-full rounded-xl border px-3 py-2 text-sm outline-none"
-                dir="auto"
-              />
-            </label>
-            <Button type="submit" disabled={busy || !film.trim()}>
-              <Plus className="size-3.5" />
-              {busy ? text.saving : text.add}
-            </Button>
+          <form ref={formTop} onSubmit={add} className="space-y-3">
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="min-w-[180px] flex-1 space-y-1">
+                <span className="text-muted-foreground block text-[11px] font-bold">{text.addFilm}</span>
+                <input
+                  ref={filmInput}
+                  value={film}
+                  onChange={(e) => setFilm(e.target.value)}
+                  placeholder={text.addFilmHint}
+                  className="bg-background border-border/80 focus:border-brand w-full rounded-xl border px-3 py-2 text-sm outline-none"
+                  dir="auto"
+                />
+              </label>
+              <label className="w-32 space-y-1">
+                <span className="text-muted-foreground block text-[11px] font-bold">{text.addDemand}</span>
+                <input
+                  value={demand}
+                  onChange={(e) => setDemand(e.target.value.replace(/[^\d]/g, "").slice(0, 3))}
+                  placeholder={text.addDemandHint}
+                  inputMode="numeric"
+                  className="bg-background border-border/80 focus:border-brand w-full rounded-xl border px-3 py-2 text-sm tabular-nums outline-none"
+                />
+              </label>
+              <label className="min-w-[160px] flex-1 space-y-1">
+                <span className="text-muted-foreground block text-[11px] font-bold">{text.addNote}</span>
+                <input
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  className="bg-background border-border/80 focus:border-brand w-full rounded-xl border px-3 py-2 text-sm outline-none"
+                  dir="auto"
+                />
+              </label>
+              <Button type="submit" disabled={busy || !film.trim()}>
+                <Plus className="size-3.5" />
+                {busy ? text.saving : text.add}
+              </Button>
+            </div>
+
+            {/* The stage the new card lands in, so a card can be added straight into a column. */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-muted-foreground text-[11px] font-bold">{text.addStage}</span>
+              {STAGES.map((stage) => {
+                const active = addStage === stage;
+                const s = STAGE_STYLE[stage];
+                return (
+                  <button
+                    key={stage}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setAddStage(stage)}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold transition-colors",
+                      active
+                        ? cn(s.chip, "border-transparent")
+                        : "border-border/70 text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <span className={cn("size-1.5 rounded-full", active ? s.bar : "bg-current opacity-40")} />
+                    {text[STAGE_LABEL[stage]]}
+                  </button>
+                );
+              })}
+            </div>
           </form>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-muted-foreground text-[11px] leading-relaxed">{text.hint}</p>
             <p className="text-muted-foreground text-[11px] font-semibold">{totalLine(cards.length)}</p>
@@ -327,16 +446,19 @@ export function PipelineBoard() {
       </Card>
 
       <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
-        {STAGES.map((stage) => {
+        {STAGES.map((stage, index) => {
           const list = grouped.get(stage) ?? [];
+          const s = STAGE_STYLE[stage];
+          const next = nextStage(stage);
           return (
             <section
               key={stage}
+              aria-label={`${text[STAGE_LABEL[stage]]} — ${fill(text.step, { n: index + 1, total: STAGES.length })}`}
               onDragOver={(e) => {
                 e.preventDefault();
                 setOver(stage);
               }}
-              onDragLeave={() => setOver((s) => (s === stage ? null : s))}
+              onDragLeave={() => setOver((current) => (current === stage ? null : current))}
               onDrop={(e) => {
                 e.preventDefault();
                 const id = dragging ?? e.dataTransfer.getData("text/plain");
@@ -346,158 +468,220 @@ export function PipelineBoard() {
                 if (card) move(card, stage);
               }}
               className={cn(
-                "bg-muted/40 rounded-2xl border p-2.5 transition-colors",
-                over === stage ? "border-brand bg-brand/5" : "border-border/60",
+                "overflow-hidden rounded-2xl border transition-colors",
+                over === stage ? "border-brand bg-brand/5" : "border-border/60 bg-muted/40",
               )}
             >
-              <header className="flex items-center justify-between px-1 pb-2">
-                <h3 className="text-xs font-extrabold">{text[STAGE_LABEL[stage]]}</h3>
-                <span className="bg-card text-muted-foreground rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums">
-                  {list.length}
-                </span>
-              </header>
+              {/* The stage's colour, as a rail across the top of its column. */}
+              <div className={cn("h-[3px] w-full", s.bar)} />
 
-              <div className="space-y-2">
-                {list.length === 0 ? (
-                  <p className="text-muted-foreground rounded-xl border border-dashed px-2 py-6 text-center text-[10px]">
-                    {text.emptyColumn}
-                  </p>
-                ) : null}
+              <div className="p-2.5">
+                <header className="flex items-center justify-between gap-2 px-0.5 pb-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {/*
+                      A five-dot stepper rather than a second number: it says where the
+                      column sits in the pipeline without competing with the card count, and
+                      it survives a colour deficiency because the dot count carries it.
+                    */}
+                    <span className="flex shrink-0 items-center gap-[3px]" aria-hidden>
+                      {STAGES.map((step, j) => (
+                        <span key={step} className={cn("size-1.5 rounded-full", j <= index ? s.bar : "bg-border")} />
+                      ))}
+                    </span>
+                    <h3 className={cn("truncate text-xs font-extrabold", s.text)}>{text[STAGE_LABEL[stage]]}</h3>
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums",
+                      list.length > 0 ? s.chip : "bg-card text-muted-foreground",
+                    )}
+                  >
+                    {list.length}
+                  </span>
+                </header>
 
-                {list.map((card) => {
-                  const hit = cover(card.film);
-                  const days = daysInStage(card);
-                  const stuck = isStuck(card);
-                  return (
-                    <article
-                      key={card.id}
-                      draggable
-                      onDragStart={(e) => {
-                        setDragging(card.id);
-                        e.dataTransfer.setData("text/plain", card.id);
-                        e.dataTransfer.effectAllowed = "move";
-                      }}
-                      onDragEnd={() => setDragging(null)}
-                      className={cn(
-                        "bg-card cursor-grab rounded-xl border p-2.5 shadow-sm active:cursor-grabbing",
-                        dragging === card.id ? "opacity-50" : "border-border/70",
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-1">
-                        <p className="text-xs font-extrabold leading-snug" dir="auto">
-                          {card.film}
-                        </p>
-                        <GripVertical className="text-muted-foreground size-3.5 shrink-0" />
-                      </div>
-
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                        {card.demand === null ? (
-                          <span className="text-muted-foreground text-[10px]">{text.noDemand}</span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1">
-                            <GradeChip value={card.demand} />
-                            <span className="text-muted-foreground text-[10px] font-semibold">{text.demandLabel}</span>
-                          </span>
+                <div className="space-y-2">
+                  {list.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border/80 px-2 py-4 text-center">
+                      <p className="text-muted-foreground text-[10px] leading-relaxed">{text[STAGE_DESC[stage]]}</p>
+                      <button
+                        type="button"
+                        onClick={() => startIn(stage)}
+                        className={cn(
+                          "mt-2 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition-colors",
+                          s.soft,
+                          s.text,
+                          "hover:brightness-95",
                         )}
-                        <span className="text-muted-foreground text-[10px] font-semibold">
-                          {days === 0 ? text.today : fill(text.days, { n: days })}
-                        </span>
-                      </div>
+                      >
+                        <Plus className="size-3" />
+                        {text.addHere}
+                      </button>
+                    </div>
+                  ) : null}
 
-                      {stuck ? (
-                        <p className="bg-warning/12 text-warning mt-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold">
-                          {fill(text.stuck, { n: days })}
-                        </p>
-                      ) : null}
-
-                      {card.note ? (
-                        <p className="text-muted-foreground mt-1 line-clamp-2 text-[10px]" dir="auto">
-                          {card.note}
-                        </p>
-                      ) : null}
-
-                      {hit ? (
-                        <div className="mt-1.5" title={text.ownNote}>
-                          <CoverBadge hit={hit} unknown={archiveUnknown} compact />
+                  {list.map((card) => {
+                    const hit = cover(card.film);
+                    const days = daysInStage(card);
+                    const stuck = isStuck(card);
+                    return (
+                      <article
+                        key={card.id}
+                        draggable
+                        onDragStart={(e) => {
+                          setDragging(card.id);
+                          e.dataTransfer.setData("text/plain", card.id);
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                        onDragEnd={() => setDragging(null)}
+                        className={cn(
+                          "bg-card cursor-grab rounded-xl border border-border/70 border-s-[3px] p-2.5 shadow-sm active:cursor-grabbing",
+                          s.edge,
+                          dragging === card.id ? "opacity-50" : "",
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-1">
+                          <p className="text-xs font-extrabold leading-snug" dir="auto">
+                            {card.film}
+                          </p>
+                          <GripVertical className="text-muted-foreground size-3.5 shrink-0" />
                         </div>
-                      ) : null}
 
-                      {card.stage === "uploaded" ? (
-                        card.videoId ? (
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] font-bold">
-                            <Link href={`/outliers/${card.videoId}`} className="text-brand inline-flex items-center gap-1">
-                              <Activity className="size-3" />
-                              {text.stats}
-                            </Link>
-                            <a
-                              href={`https://www.youtube.com/watch?v=${card.videoId}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-muted-foreground inline-flex items-center gap-1"
-                            >
-                              <ExternalLink className="size-3" />
-                              YouTube
-                            </a>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {card.demand === null ? (
+                            <span className="text-muted-foreground text-[10px]">{text.noDemand}</span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1">
+                              <GradeChip value={card.demand} />
+                              <span className="text-muted-foreground text-[10px] font-semibold">{text.demandLabel}</span>
+                            </span>
+                          )}
+                          <span className="text-muted-foreground inline-flex items-center gap-0.5 text-[10px] font-semibold">
+                            <Clock className="size-3" />
+                            {days === 0 ? text.today : fill(text.days, { n: days })}
+                          </span>
+                        </div>
+
+                        {/* Normal or stuck, and what to do about it, without opening the card. */}
+                        {stuck ? (
+                          <div className="bg-warning/12 mt-1.5 rounded-md px-1.5 py-1">
+                            <p className="text-warning text-[10px] font-bold">{fill(text.stuck, { n: days })}</p>
+                            <p className="text-warning/80 text-[10px]">{text.stuckHint}</p>
                           </div>
-                        ) : (
-                          <form
-                            className="mt-1.5 flex gap-1"
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              const input = e.currentTarget.elements.namedItem("link") as HTMLInputElement | null;
-                              if (input?.value.trim()) saveLink(card, input.value);
-                            }}
-                          >
-                            <input
-                              name="link"
-                              placeholder={text.pasteLink}
-                              className="bg-background border-border/80 focus:border-brand min-w-0 flex-1 rounded-lg border px-1.5 py-1 text-[10px] outline-none"
-                              dir="ltr"
-                            />
-                            <Button type="submit" size="sm" variant="ghost" className="h-6 px-1.5 text-[10px]">
-                              {text.save}
-                            </Button>
-                          </form>
-                        )
-                      ) : null}
+                        ) : null}
 
-                      <div className="mt-1.5 flex items-center justify-between border-t border-border/60 pt-1.5">
-                        <div className="flex gap-0.5">
+                        {card.note ? (
+                          <p className="text-muted-foreground mt-1 line-clamp-2 text-[10px]" dir="auto">
+                            {card.note}
+                          </p>
+                        ) : null}
+
+                        {hit ? (
+                          <div className="mt-1.5" title={text.ownNote}>
+                            <CoverBadge hit={hit} unknown={archiveUnknown} compact />
+                          </div>
+                        ) : null}
+
+                        {card.stage === "uploaded" ? (
+                          card.videoId ? (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] font-bold">
+                              <Link href={`/outliers/${card.videoId}`} className="text-brand inline-flex items-center gap-1">
+                                <Activity className="size-3" />
+                                {text.stats}
+                              </Link>
+                              <a
+                                href={`https://www.youtube.com/watch?v=${card.videoId}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-muted-foreground inline-flex items-center gap-1"
+                              >
+                                <ExternalLink className="size-3" />
+                                YouTube
+                              </a>
+                            </div>
+                          ) : (
+                            <form
+                              className="mt-1.5 flex gap-1"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                const input = e.currentTarget.elements.namedItem("link") as HTMLInputElement | null;
+                                if (input?.value.trim()) saveLink(card, input.value);
+                              }}
+                            >
+                              <input
+                                name="link"
+                                placeholder={text.pasteLink}
+                                className="bg-background border-border/80 focus:border-brand min-w-0 flex-1 rounded-lg border px-1.5 py-1 text-[10px] outline-none"
+                                dir="ltr"
+                              />
+                              <Button type="submit" size="sm" variant="ghost" className="h-6 px-1.5 text-[10px]">
+                                {text.save}
+                              </Button>
+                            </form>
+                          )
+                        ) : null}
+
+                        {/* The next action, named, so moving a card is never a guess about an arrow. */}
+                        {next ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => move(card, next)}
+                            className={cn(
+                              "mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-border/70 py-1 text-[10px] font-bold transition-colors hover:bg-muted disabled:opacity-40",
+                              s.text,
+                            )}
+                          >
+                            {fill(text.moveNext, { stage: text[STAGE_LABEL[next]] })}
+                            <ArrowLeft className="size-3 rtl:block ltr:hidden" />
+                            <ArrowRight className="size-3 ltr:block rtl:hidden" />
+                          </button>
+                        ) : null}
+
+                        <div className="mt-1.5 flex items-center justify-between border-t border-border/60 pt-1.5">
                           <button
                             type="button"
                             aria-label={text.movePrev}
                             title={text.movePrev}
                             disabled={busy || !prevStage(card.stage)}
                             onClick={() => move(card, prevStage(card.stage))}
-                            className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-md p-1 disabled:opacity-30"
+                            className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-semibold disabled:opacity-30"
                           >
-                            <ArrowRight className="size-3.5" />
+                            <ArrowRight className="size-3 rtl:block ltr:hidden" />
+                            <ArrowLeft className="size-3 ltr:block rtl:hidden" />
+                            {text.movePrev}
                           </button>
                           <button
                             type="button"
-                            aria-label={text.moveNext}
-                            title={text.moveNext}
-                            disabled={busy || !nextStage(card.stage)}
-                            onClick={() => move(card, nextStage(card.stage))}
-                            className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-md p-1 disabled:opacity-30"
+                            aria-label={text.remove}
+                            title={text.remove}
+                            disabled={busy}
+                            onClick={() => remove(card)}
+                            className="text-muted-foreground hover:bg-danger/10 hover:text-danger rounded-md p-1 disabled:opacity-30"
                           >
-                            <ArrowLeft className="size-3.5" />
+                            <Trash2 className="size-3.5" />
                           </button>
                         </div>
-                        <button
-                          type="button"
-                          aria-label={text.remove}
-                          title={text.remove}
-                          disabled={busy}
-                          onClick={() => remove(card)}
-                          className="text-muted-foreground hover:bg-danger/10 hover:text-danger rounded-md p-1 disabled:opacity-30"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* The same add path on a column that already has cards, so adding into a
+                    specific stage never means scrolling back up to the form and picking it there. */}
+                {list.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => startIn(stage)}
+                    className={cn(
+                      "mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-border/70 py-1 text-[10px] font-bold transition-colors hover:bg-muted",
+                      s.text,
+                    )}
+                  >
+                    <Plus className="size-3" />
+                    {text.addHere}
+                  </button>
+                ) : null}
               </div>
             </section>
           );
