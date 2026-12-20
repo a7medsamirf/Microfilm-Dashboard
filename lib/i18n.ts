@@ -651,6 +651,11 @@ const ar = {
   "kw.film.open": "افتح على يوتيوب",
   "kw.film.source": "من يوتيوب مباشرة",
   "kw.film.cached": "محفوظة في الكاش (بتتجدد كل {d} يوم)",
+  "kw.film.export": "تحميل JSON",
+  "kw.film.exportTitle": "نزّل نتيجة البحث كلها ملف JSON: الطويل والشورت وكل البيانات",
+  "kw.film.exportNoteRows": "الملف فيه {rows} صف: {long} فيديو طويل و{short} شورت.",
+  "kw.film.exportNoteAll": "وده كل اللي البحث لقاه عن الفيلم.",
+  "kw.film.exportNoteTop": "البحث لقى {found} فيديو عن الفيلم، والشاشة بتعرض أعلى {top} في كل نوع.",
 };
 
 export type Dict = typeof ar;
@@ -1306,6 +1311,11 @@ const en: Record<keyof Dict, string> = {
   "kw.film.open": "Open on YouTube",
   "kw.film.source": "From YouTube directly",
   "kw.film.cached": "From the cache (refreshed every {d} days)",
+  "kw.film.export": "Download JSON",
+  "kw.film.exportTitle": "Download the whole answer as a JSON file: long-form, Shorts and every field",
+  "kw.film.exportNoteRows": "The file holds {rows} rows: {long} long-form videos and {short} Shorts.",
+  "kw.film.exportNoteAll": "That is everything the search found about the film.",
+  "kw.film.exportNoteTop": "The search found {found} videos about the film, and the screen shows the top {top} of each.",
 };
 
 export const dictionaries: Record<Lang, Dict> = { ar, en };

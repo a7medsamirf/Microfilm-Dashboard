@@ -15,6 +15,7 @@ import { useArchive } from "@/components/vidiq/use-archive";
 import { AddToPipeline } from "@/components/vidiq/add-to-pipeline";
 import type { ArchiveHit } from "@/lib/archive";
 import type { FilmTopResult, FilmTopRow } from "@/lib/film-top";
+import { buildFilmTopExport, filmExportFileName, filmTopExportText } from "@/lib/film-top-export";
 import type { FilmField } from "@/lib/film-match";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtCompact, fmtNumber } from "@/lib/format";
@@ -1003,6 +1004,58 @@ function FilmTopLists({
   // The extra spellings that were searched, without his own query.
   const extra = result.queries.slice(1);
 
+  /**
+   * The whole answer as one file: both lists with every field, the query and the spellings
+   * that were searched, the numbers the summary lines are built from, and the lines
+   * themselves. The route cuts each list to five before it answers, so the file says how
+   * many videos the search actually matched instead of passing ten rows off as the lot.
+   */
+  function downloadJson() {
+    const rows = result.long.length + result.short.length;
+    const payload = buildFilmTopExport(result, {
+      summaryLines: [
+        t("kw.film.result", { n: fmtNumber(result.matched, lang), q: result.query }),
+        ...(extra.length ? [t("kw.film.queries", { q: extra.join(" · ") })] : []),
+        ...(result.matched > 0
+          ? [
+              t("kw.film.matchedBy", {
+                t: fmtNumber(result.matchedBy.title, lang),
+                d: fmtNumber(result.matchedBy.description, lang),
+                g: fmtNumber(result.matchedBy.tags, lang),
+              }),
+            ]
+          : [t("kw.film.none")]),
+        ...(result.matched > 0 && result.matched < 5
+          ? [t("kw.film.fewer", { n: fmtNumber(result.matched, lang), m: fmtNumber(result.unique, lang) })]
+          : []),
+        ...(result.dropped > 0 ? [t("kw.film.dropped", { n: fmtNumber(result.dropped, lang) })] : []),
+        ...(result.foreign > 0 ? [t("kw.film.foreign", { n: fmtNumber(result.foreign, lang) })] : []),
+      ],
+      notes: [
+        t("kw.film.exportNoteRows", {
+          rows,
+          long: fmtNumber(result.long.length, lang),
+          short: fmtNumber(result.short.length, lang),
+        }),
+        result.matched === 0
+          ? t("kw.film.none")
+          : result.matched > rows
+            ? t("kw.film.exportNoteTop", { found: fmtNumber(result.matched, lang), top: 5 })
+            : t("kw.film.exportNoteAll"),
+      ],
+    });
+    const blob = new Blob([filmTopExportText(payload)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filmExportFileName(result.query);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // The browser reads the blob after the click returns: revoking in the same tick can cut it off.
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
   return (
     <div className="space-y-3">
       <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] leading-relaxed">
@@ -1046,16 +1099,30 @@ function FilmTopLists({
       {result.kindSource === "duration" ? <HonestNote textKey="kw.kindByDuration" /> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <Tabs value={tab} onValueChange={(value) => setTab(value === "short" ? "short" : "long")}>
-          <TabsList>
-            <TabsTrigger value="long">
-              {t("kw.film.long")} ({fmtNumber(result.long.length, lang)})
-            </TabsTrigger>
-            <TabsTrigger value="short">
-              {t("kw.film.short")} ({fmtNumber(result.short.length, lang)})
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div className="flex flex-wrap items-center gap-2">
+          <Tabs value={tab} onValueChange={(value) => setTab(value === "short" ? "short" : "long")}>
+            <TabsList>
+              <TabsTrigger value="long">
+                {t("kw.film.long")} ({fmtNumber(result.long.length, lang)})
+              </TabsTrigger>
+              <TabsTrigger value="short">
+                {t("kw.film.short")} ({fmtNumber(result.short.length, lang)})
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {/* Sits with the two lists it exports: one file with both of them, every field. */}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={downloadJson}
+            title={t("kw.film.exportTitle")}
+            aria-label={t("kw.film.exportTitle")}
+          >
+            <Download className="size-3.5" />
+            {t("kw.film.export")}
+          </Button>
+        </div>
         <p className="text-muted-foreground text-[11px] font-semibold">
           {cached && ttlHours
             ? t("kw.film.cached", { d: fmtNumber(Math.round(ttlHours / 24), lang) })
