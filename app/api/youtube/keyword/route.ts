@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   analyzeKeyword,
   analyzeOwnUploads,
-  splitByTitleLanguage,
   type KeywordAnalysis,
   type OwnKeywordMatch,
 } from "@/lib/vidiq";
+import { inQueryLang } from "@/lib/query-lang";
+import { searchScore } from "@/lib/search-score";
 import { classifyVideos } from "@/lib/video-kind";
 import {
   ANALYSIS_VERSION,
@@ -125,12 +126,16 @@ export async function GET(req: NextRequest) {
   const channelIds = [...new Set(videos.map((v) => v.channelId).filter(Boolean))];
   const channels = await getChannels(channelIds, 86400);
   const savedAt = new Date().toISOString();
-  // He targets an Arabic audience, and YouTube's relevanceLanguage hint still lets a few
-  // foreign videos through, so they are dropped before any number is computed.
-  const { arabic, foreign } = splitByTitleLanguage(videos);
-  // Short or long-form per result, straight from YouTube, so the page can split the two lists.
-  const kinds = await classifyVideos(arabic.map((v) => v.id)).catch(() => new Map<string, "short" | "long">());
-  const analysis = { ...analyzeKeyword(q, arabic, channels, kinds), skippedForeign: foreign.length };
+  // Nothing is dropped for its language any more: the search he typed decides which
+  // results the screen opens on, and the rest stay one click away. Every result is
+  // analysed, so the numbers and the score can be read for either view.
+  const kinds = await classifyVideos(videos.map((v) => v.id)).catch(() => new Map<string, "short" | "long">());
+  const base = analyzeKeyword(q, videos, channels, kinds);
+  const inLang = base.videos.filter((video) => inQueryLang(base.language.query, video.script));
+  const analysis = {
+    ...base,
+    search: { primary: searchScore(inLang), all: searchScore(base.videos) },
+  };
   await writeCache(q, { v: ANALYSIS_VERSION, query: q, analysis, savedAt });
 
   return NextResponse.json(

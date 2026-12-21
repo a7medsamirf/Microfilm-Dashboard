@@ -28,7 +28,7 @@ export const DAILY_SEARCH_LIMIT = (() => {
  * Bumped whenever the analysis payload gains a field: an answer cached before the change
  * has no value for it, so it is treated as a miss instead of rendering half-empty.
  */
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
 
 export interface KeywordPayload {
   v?: number;

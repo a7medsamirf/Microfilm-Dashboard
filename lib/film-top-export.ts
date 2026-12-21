@@ -4,28 +4,38 @@
  * His ask: «عايز يكون فى تحميل للداتا كلها بصيغه جيسون» — the download on the film tab
  * carries the whole answer, not just the cards on screen: the query, every spelling that
  * was searched, every summary number, and every row with all the fields the app holds
- * for it.
+ * for it, including the script its title is written in and the query that found it.
  *
  * The route cuts each list to its top five before it answers (FILM_TOP_LIMIT), so five
- * long-form and five Shorts is all the screen ever receives. The file carries exactly
- * that, plus the number the search actually matched, so ten rows are never mistaken for
- * ten results. The note inside the file says the same thing in his own words.
+ * long-form and five Shorts per block is all the screen ever receives. The file carries
+ * exactly that, plus the number the search actually matched, so ten rows are never
+ * mistaken for ten results. The note inside the file says the same thing in his own words.
+ *
+ * The answer has three blocks now: the query's own language, the Arabic-name expansion of a
+ * Latin search, and every other language. All three go into the file, so nothing the screen
+ * keeps behind a toggle is lost when he downloads it.
  *
  * Pure functions, no React and no Node built-ins, so the screen can build the file in the
  * browser without pulling the server-only modules the route uses.
  */
 
-import type { FilmTopResult, FilmTopRow } from "./film-top";
+import type { FilmTopBlock, FilmTopResult, FilmTopRow } from "./film-top";
 import type { FilmField } from "./film-match";
+import type { QueryLang, ResultScript } from "./query-lang";
 
 /** One row of the file: every field the app holds for a video, none of them shortened. */
 export interface FilmExportRow {
   /** Position inside its own list, 1 is the highest views. */
   rank: number;
+  /** Which block the row came from: the query's language, the Arabic name, or another one. */
+  block: "query" | "arabicName" | "other";
   list: "long" | "short";
   id: string;
   url: string;
   title: string;
+  /** The script the title is written in, and the query that returned this video first. */
+  script: ResultScript;
+  foundBy: string;
   channelId: string;
   channelTitle: string;
   /** Channel subscribers, null when YouTube did not answer for the channel. */
@@ -52,17 +62,21 @@ export interface FilmExportRow {
 
 /** The numbers the summary lines on the screen are built from. */
 export interface FilmExportSummary {
-  /** Videos about the film the search found, before the top-five cut. */
+  /** The language he typed, which the main lists follow. */
+  lang: QueryLang;
+  /** Videos about the film the search found, in every language, before the top-five cut. */
   found: number;
   /** Distinct videos across every query. */
   unique: number;
   /** Results YouTube returned across all the queries, duplicates included. */
   considered: number;
   matchedBy: Record<FilmField, number>;
-  /** Arabic results that name the film nowhere. */
+  /** Results in the query's language that name the film nowhere. */
   withoutName: number;
-  /** Results left out because the title is not Arabic. */
-  foreign: number;
+  /** Rows in the query's language, the Arabic-name block and the other-language block. */
+  queryRows: number;
+  arabicNameRows: number;
+  otherRows: number;
   /** Where the long/Shorts split came from. */
   kindSource: "youtube" | "duration";
   /** When YouTube answered, ISO. */
@@ -89,8 +103,13 @@ export interface FilmTopExport {
   summaryLines: string[];
   /** Anything the file needs to explain about itself. */
   notes: string[];
+  /** The query's own language: the two lists the screen opens on. */
   long: FilmExportRow[];
   short: FilmExportRow[];
+  /** The Arabic-name expansion of a Latin search, kept apart exactly as the screen keeps it. */
+  arabicName: { long: FilmExportRow[]; short: FilmExportRow[] };
+  /** Every other language, kept instead of deleted. */
+  other: { long: FilmExportRow[]; short: FilmExportRow[] };
 }
 
 /** "12:40", or "1:02:03" for a video past the hour. */
@@ -104,13 +123,16 @@ export function lengthLabel(seconds: number): string {
   return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
 
-function exportRow(row: FilmTopRow, rank: number, list: "long" | "short"): FilmExportRow {
+function exportRow(row: FilmTopRow, rank: number, list: "long" | "short", block: "query" | "arabicName" | "other"): FilmExportRow {
   return {
     rank,
+    block,
     list,
     id: row.id,
     url: `https://www.youtube.com/watch?v=${row.id}`,
     title: row.title,
+    script: row.script,
+    foundBy: row.foundBy,
     channelId: row.channelId,
     channelTitle: row.channelTitle,
     subscribers: row.subs ?? null,
@@ -129,6 +151,14 @@ function exportRow(row: FilmTopRow, rank: number, list: "long" | "short"): FilmE
     hashtags: row.hashtags ?? [],
     topics: row.topics ?? [],
     description: row.description ?? "",
+  };
+}
+
+/** A whole block as export rows, both lists, each numbered from 1. */
+function exportBlock(block: FilmTopBlock, kind: "query" | "arabicName" | "other") {
+  return {
+    long: block.long.map((row, index) => exportRow(row, index + 1, "long", kind)),
+    short: block.short.map((row, index) => exportRow(row, index + 1, "short", kind)),
   };
 }
 
@@ -167,33 +197,41 @@ export function buildFilmTopExport(
   opts: { exportedAt?: Date; summaryLines?: string[]; notes?: string[] } = {},
 ): FilmTopExport {
   const at = opts.exportedAt ?? new Date();
-  const long = result.long.map((row, index) => exportRow(row, index + 1, "long"));
-  const short = result.short.map((row, index) => exportRow(row, index + 1, "short"));
+  const main = exportBlock({ long: result.long, short: result.short, total: result.matched }, "query");
+  const arabicName = exportBlock(result.arabicName, "arabicName");
+  const other = exportBlock(result.other, "other");
+  const longRows = main.long.length + arabicName.long.length + other.long.length;
+  const shortRows = main.short.length + arabicName.short.length + other.short.length;
   return {
     app: "Microfilm Dashboard",
-    exportVersion: 1,
+    exportVersion: 2,
     exportedAt: at.toISOString(),
     exportedOn: localDate(at),
     query: result.query,
     queries: result.queries,
     names: result.names,
     summary: {
+      lang: result.lang,
       found: result.matched,
       unique: result.unique,
       considered: result.considered,
       matchedBy: result.matchedBy,
-      withoutName: result.dropped,
-      foreign: result.foreign,
+      withoutName: result.withoutName,
+      queryRows: main.long.length + main.short.length,
+      arabicNameRows: arabicName.long.length + arabicName.short.length,
+      otherRows: other.long.length + other.short.length,
       kindSource: result.kindSource,
       savedAt: result.savedAt,
-      longRows: long.length,
-      shortRows: short.length,
-      rows: long.length + short.length,
+      longRows,
+      shortRows,
+      rows: longRows + shortRows,
     },
     summaryLines: opts.summaryLines ?? [],
     notes: opts.notes ?? [],
-    long,
-    short,
+    long: main.long,
+    short: main.short,
+    arabicName,
+    other,
   };
 }
 

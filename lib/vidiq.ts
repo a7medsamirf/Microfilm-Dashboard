@@ -6,6 +6,8 @@
  */
 
 import type { TrendingBundle, YtChannel, YtVideo } from "./youtube";
+import { queryLang, resultScript, scriptTally, type QueryLang, type ResultScript } from "./query-lang";
+import type { SearchScore } from "./search-score";
 import type { DashboardData, TopicRow } from "./types";
 
 /* ------------------------------------------------------------- helpers */
@@ -74,6 +76,8 @@ export interface TagStat {
 export type KeywordVideo = YtVideo & {
   /** YouTube's own answer where it has one, otherwise the length rule for the whole list. */
   kind: "short" | "long" | null;
+  /** The script the title is written in, so the screen can show the ones that match the query. */
+  script: ResultScript;
   viewsPerDay: number;
   subs: number | null;
   /** #hashtags found in the title and description (YouTube only shows the first three). */
@@ -81,6 +85,14 @@ export type KeywordVideo = YtVideo & {
   /** YouTube's own topic categories, e.g. "Film". */
   topics: string[];
 };
+
+export interface KeywordLanguage {
+  query: QueryLang;
+  matched: number;
+  ar: number;
+  latin: number;
+  other: number;
+}
 
 export interface KeywordAnalysis {
   query: string;
@@ -101,7 +113,8 @@ export interface KeywordAnalysis {
   /** Where the long/Shorts split came from: YouTube's own routing, or the length rule. */
   kindSource: "youtube" | "duration";
   /** Non-Arabic results left out of these numbers, so the screen can say so. */
-  skippedForeign: number;
+  language: KeywordLanguage;
+  search?: { primary: SearchScore; all: SearchScore };
   shorts: number;
   longs: number;
   /** Tags used by more than one ranking video, most common first. */
@@ -130,6 +143,7 @@ export function analyzeKeyword(
   const enriched: KeywordVideo[] = videos.map((video) => ({
     ...video,
     kind: kindFor(video),
+    script: resultScript(video.title),
     viewsPerDay: Math.round(viewsPerDay(video, now)),
     subs: subsById.get(video.channelId) ?? null,
     hashtags: hashtagsOf(video),
@@ -166,6 +180,9 @@ export function analyzeKeyword(
 
   const trendBonus = trend === "rising" ? 8 : trend === "falling" ? -8 : 0;
   const score = clamp(Math.round(demand * 0.55 + (100 - competition) * 0.45 + trendBonus));
+  const lang = queryLang(query);
+  const tally = scriptTally(enriched.map((video) => video.script));
+  const matchedInLang = lang === "none" ? enriched.length : lang === "ar" ? tally.ar : tally.latin;
 
   return {
     query,
@@ -180,7 +197,7 @@ export function analyzeKeyword(
     trend,
     videos: enriched,
     kindSource,
-    skippedForeign: 0,
+    language: { query: lang, matched: matchedInLang, ar: tally.ar, latin: tally.latin, other: tally.other },
     shorts: enriched.filter((v) => v.kind === "short").length,
     longs: enriched.filter((v) => v.kind !== "short").length,
     tags: tagFrequency(enriched, 15),

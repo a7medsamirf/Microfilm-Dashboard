@@ -10,6 +10,8 @@ import { usePrefs } from "@/components/prefs";
 import { SetupCard } from "@/components/vidiq/setup-card";
 import { HonestNote, ScorePill, VideoThumb } from "@/components/vidiq/score";
 import { GradeRow } from "@/components/vidiq/grade";
+import { SearchScorePanel } from "@/components/vidiq/search-score";
+import { inQueryLang } from "@/lib/query-lang";
 import { CoverBadge, fill, ownTexts } from "@/components/vidiq/own-badge";
 import { useArchive } from "@/components/vidiq/use-archive";
 import { AddToPipeline } from "@/components/vidiq/add-to-pipeline";
@@ -19,7 +21,14 @@ import { buildFilmTopExport, filmExportFileName, filmTopExportText } from "@/lib
 import type { FilmField } from "@/lib/film-match";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtCompact, fmtNumber } from "@/lib/format";
-import { median, type KeywordAnalysis, type KeywordVideo, type OwnKeywordMatch, type TagStat } from "@/lib/vidiq";
+import {
+  median,
+  type KeywordAnalysis,
+  type KeywordLanguage,
+  type KeywordVideo,
+  type OwnKeywordMatch,
+  type TagStat,
+} from "@/lib/vidiq";
 
 /**
  * The keyword page holds two tools on the same screen: the keyword analysis it always had,
@@ -78,6 +87,9 @@ function KeywordAnalysis({
   // His own uploads, so every result can say "عندك" or "جديد" before he starts work.
   const { cover, unknown: archiveUnknown } = useArchive();
   const [freshOnly, setFreshOnly] = useState(false);
+  // Which language the lists show. Starts on the language he typed in, and the toggle
+  // brings the other results back: nothing is ever removed from the answer.
+  const [allLangs, setAllLangs] = useState(false);
 
   async function run(query: string) {
     const value = query.trim();
@@ -141,6 +153,12 @@ function KeywordAnalysis({
       setLoading(false);
     }
   }
+
+  const shown = useMemo(() => {
+    if (!analysis) return [];
+    if (allLangs || analysis.language.query === "none") return analysis.videos;
+    return analysis.videos.filter((video) => inQueryLang(analysis.language.query, video.script));
+  }, [analysis, allLangs]);
 
   const trendKey =
     analysis?.trend === "rising" ? "kw.trend.rising" : analysis?.trend === "falling" ? "kw.trend.falling" : "kw.trend.steady";
@@ -275,12 +293,15 @@ function KeywordAnalysis({
             {cacheInfo ? <CacheLine info={cacheInfo} /> : null}
           </div>
 
-          {analysis.skippedForeign > 0 ? (
-            <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] leading-relaxed">
-              {analysis.results > 0
-                ? t("kw.foreignSkipped", { n: fmtNumber(analysis.skippedForeign, lang) })
-                : t("kw.allForeign")}
-            </p>
+          <LanguageLine
+            language={analysis.language}
+            total={analysis.results}
+            allLangs={allLangs}
+            onToggle={() => setAllLangs((v) => !v)}
+          />
+
+          {analysis.search ? (
+            <SearchScorePanel score={allLangs ? analysis.search?.all : analysis.search?.primary} />
           ) : null}
 
           {analysis.tags.length ? (
@@ -304,7 +325,7 @@ function KeywordAnalysis({
           ) : null}
 
           <ResultsTabs
-            videos={analysis.videos}
+            videos={shown}
             kindSource={analysis.kindSource}
             cover={cover}
             unknown={archiveUnknown}
@@ -1000,6 +1021,8 @@ function FilmTopLists({
 }) {
   const { t, lang } = usePrefs();
   const [tab, setTab] = useState<"long" | "short">("long");
+  /** The other-language rows: behind one button, off until he asks for them. */
+  const [otherOpen, setOtherOpen] = useState(false);
   const list = tab === "long" ? result.long : result.short;
   // The extra spellings that were searched, without his own query.
   const extra = result.queries.slice(1);
@@ -1011,7 +1034,10 @@ function FilmTopLists({
    * many videos the search actually matched instead of passing ten rows off as the lot.
    */
   function downloadJson() {
-    const rows = result.long.length + result.short.length;
+    // Every row the file carries, all three blocks, so the note and the file agree.
+    const longs = result.long.length + result.arabicName.long.length + result.other.long.length;
+    const shorts = result.short.length + result.arabicName.short.length + result.other.short.length;
+    const rows = longs + shorts;
     const payload = buildFilmTopExport(result, {
       summaryLines: [
         t("kw.film.result", { n: fmtNumber(result.matched, lang), q: result.query }),
@@ -1028,14 +1054,17 @@ function FilmTopLists({
         ...(result.matched > 0 && result.matched < 5
           ? [t("kw.film.fewer", { n: fmtNumber(result.matched, lang), m: fmtNumber(result.unique, lang) })]
           : []),
-        ...(result.dropped > 0 ? [t("kw.film.dropped", { n: fmtNumber(result.dropped, lang) })] : []),
-        ...(result.foreign > 0 ? [t("kw.film.foreign", { n: fmtNumber(result.foreign, lang) })] : []),
+        ...(result.withoutName > 0 ? [t("kw.film.dropped", { n: fmtNumber(result.withoutName, lang) })] : []),
+        ...(result.arabicName.total > 0
+          ? [t("kw.film.arabicNamesCount", { n: fmtNumber(result.arabicName.total, lang) })]
+          : []),
+        ...(result.other.total > 0 ? [t("kw.film.otherCount", { n: fmtNumber(result.other.total, lang) })] : []),
       ],
       notes: [
         t("kw.film.exportNoteRows", {
           rows,
-          long: fmtNumber(result.long.length, lang),
-          short: fmtNumber(result.short.length, lang),
+          long: fmtNumber(longs, lang),
+          short: fmtNumber(shorts, lang),
         }),
         result.matched === 0
           ? t("kw.film.none")
@@ -1084,15 +1113,9 @@ function FilmTopLists({
 
       {result.matched === 0 ? <p className="text-danger text-xs font-semibold">{t("kw.film.none")}</p> : null}
 
-      {result.dropped > 0 ? (
+      {result.withoutName > 0 ? (
         <p className="text-muted-foreground text-[11px]">
-          {t("kw.film.dropped", { n: fmtNumber(result.dropped, lang) })}
-        </p>
-      ) : null}
-
-      {result.foreign > 0 ? (
-        <p className="text-muted-foreground text-[11px]">
-          {t("kw.film.foreign", { n: fmtNumber(result.foreign, lang) })}
+          {t("kw.film.dropped", { n: fmtNumber(result.withoutName, lang) })}
         </p>
       ) : null}
 
@@ -1138,7 +1161,7 @@ function FilmTopLists({
               video={row}
               hit={cover(row.title, row.tags)}
               unknown={unknown}
-              badge={<FilmFieldBadge field={row.matched} />}
+              badge={<FilmRowBadges row={row} />}
             />
           ))}
         </div>
@@ -1147,6 +1170,124 @@ function FilmTopLists({
           {t("kw.film.tabNone")}
         </p>
       )}
+
+      {/* The Arabic-name expansion of a Latin search: its own block, collapsed, and never
+          mixed into the lists above. Nothing here was ever in his search's language. */}
+      {result.arabicName.total > 0 ? (
+        <details className="bg-muted/40 rounded-xl border border-dashed px-3 py-2">
+          <summary className="text-muted-foreground cursor-pointer text-[11px] font-semibold">
+            {t("kw.film.arabicNamesCount", { n: fmtNumber(result.arabicName.total, lang) })}
+          </summary>
+          <p className="text-muted-foreground mt-1 text-[11px] leading-relaxed">{t("kw.film.arabicNamesHint")}</p>
+          <div className="mt-2 space-y-3">
+            {[...result.arabicName.long, ...result.arabicName.short].map((row) => (
+              <ResultCard
+                key={`ar-${row.id}`}
+                video={row}
+                hit={cover(row.title, row.tags)}
+                unknown={unknown}
+                badge={<FilmRowBadges row={row} />}
+              />
+            ))}
+          </div>
+        </details>
+      ) : null}
+
+      {/* Every other language: one toggle, nothing deleted. */}
+      {result.other.total > 0 ? (
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setOtherOpen((v) => !v)}
+            aria-pressed={otherOpen}
+            className={
+              otherOpen
+                ? "border-brand bg-brand/12 text-brand rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors"
+                : "border-border text-muted-foreground hover:text-foreground rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors"
+            }
+          >
+            {otherOpen
+              ? t("kw.lang.showMine")
+              : t("kw.film.otherCount", { n: fmtNumber(result.other.total, lang) })}
+          </button>
+          {otherOpen ? (
+            <div className="space-y-3">
+              {[...result.other.long, ...result.other.short].map((row) => (
+                <ResultCard
+                  key={`other-${row.id}`}
+                  video={row}
+                  hit={cover(row.title, row.tags)}
+                  unknown={unknown}
+                  badge={<FilmRowBadges row={row} />}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Why a row is here, and which query found it: the field that carried the film's name. */
+function FilmRowBadges({ row }: { row: FilmTopRow }) {
+  const { t } = usePrefs();
+  return (
+    <>
+      <FilmFieldBadge field={row.matched} />
+      <span className="border-border text-muted-foreground rounded-md border px-1.5 py-0.5 text-[10px] font-semibold" dir="auto">
+        {t("kw.film.foundBy", { q: row.foundBy })}
+      </span>
+    </>
+  );
+}
+
+
+/**
+ * What language the search was in, and what that did to the list.
+ *
+ * It says which results are shown and how many others came back in another language, with
+ * the button that brings them in. The old line here said "left out 19 results"; nothing is
+ * left out now, it is one click away.
+ */
+function LanguageLine({
+  language,
+  total,
+  allLangs,
+  onToggle,
+}: {
+  language: KeywordLanguage;
+  total: number;
+  allLangs: boolean;
+  onToggle: () => void;
+}) {
+  const { t, lang } = usePrefs();
+  const other = language.ar + language.latin + language.other - language.matched;
+  const why =
+    language.query === "ar" ? t("kw.lang.ar") : language.query === "latin" ? t("kw.lang.latin") : t("kw.lang.none");
+  return (
+    <div className="bg-muted/60 space-y-1.5 rounded-lg px-3 py-2 text-[11px] leading-relaxed">
+      <p className="font-semibold" dir="auto">
+        {why}
+      </p>
+      <p className="text-muted-foreground tabular-nums" dir="auto">
+        {t("kw.lang.showing", { n: fmtNumber(language.matched, lang), m: fmtNumber(total, lang) })}
+        {other > 0 ? ` ${t("kw.lang.other", { n: fmtNumber(other, lang) })}` : ""}
+      </p>
+      {other > 0 ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-pressed={allLangs}
+          className={
+            allLangs
+              ? "border-brand bg-brand/12 text-brand rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors"
+              : "border-border text-muted-foreground hover:text-foreground rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors"
+          }
+        >
+          {allLangs ? t("kw.lang.showMine") : t("kw.lang.showAll", { n: fmtNumber(other, lang) })}
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -125,13 +125,16 @@ export async function GET(req: NextRequest) {
   };
 
   const evaluate = () => {
-    const mergedNow = mergeFilmResults(groups);
+    const mergedNow = mergeFilmResults(groups, tried.map((entry) => entry.query));
     const ranked = rankFilmTop(mergedNow.videos, plan, {
       considered: mergedNow.considered,
       unique: mergedNow.unique,
       channels: [],
+      foundBy: mergedNow.foundBy,
     });
-    return { matched: ranked.matched, unique: ranked.unique, foreign: ranked.foreign };
+    // `other` is every matched result in another language: the pool is "other-heavy" when
+    // most of what came back is not in the language he searched in.
+    return { matched: ranked.matched, unique: ranked.unique, other: ranked.other.total };
   };
 
   const stopForQuota = () =>
@@ -160,18 +163,19 @@ export async function GET(req: NextRequest) {
     if (second.ok) state = evaluate();
     else if (second.blocked) return stopForQuota();
   }
-  // Still thin and the pool came back foreign-heavy: the biggest videos are in the other order.
+  // Still thin and the pool came back heavy with other languages: the biggest videos are in
+  // the other order.
   if (
     state.matched < FILM_TOP_LIMIT &&
     tried.length < maxSearches &&
     state.unique > 0 &&
-    state.foreign / state.unique > 0.5
+    state.other / state.unique > 0.5
   ) {
     const third = await runSearch(tried[0].query, "viewCount");
     if (third.ok) state = evaluate();
   }
 
-  const merged = mergeFilmResults(groups);
+  const merged = mergeFilmResults(groups, tried.map((entry) => entry.query));
   const channelIds = [...new Set(merged.videos.map((video) => video.channelId).filter(Boolean))];
   const channels = await getChannels(channelIds, 86400).catch(() => []);
   const kinds = await classifyVideos(merged.videos.map((video) => video.id)).catch(
@@ -182,6 +186,7 @@ export async function GET(req: NextRequest) {
     unique: merged.unique,
     channels,
     kinds,
+    foundBy: merged.foundBy,
   });
   await writeFilmCache(q, result);
 

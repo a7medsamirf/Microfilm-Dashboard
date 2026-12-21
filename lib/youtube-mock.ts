@@ -125,6 +125,102 @@ export const ownUploads: YtVideo[] = [
   v("own15", "ملخص فيلم Trap | الفخ بتاع شامالان", ownChannel, 62, 3400),
 ];
 
+/**
+ * English channels and English videos, so a Latin query can be seen coming back with Latin
+ * titles in mock mode.
+ *
+ * The keyword page used to keep only Arabic-titled results whatever the query was, so an
+ * English search ("The Gorge 2025 recap") showed Arabic recaps and a line saying the
+ * English ones had been "removed". These fixtures are that case: a Latin query returns
+ * Latin titles, one Arabic-titled video about the same film rides along so the Arabic-name
+ * block has something in it, and the numbers are big enough that the score panel has a
+ * real spread to work with.
+ */
+const enA: YtChannel = {
+  id: "UCen0001",
+  title: "Film Recaps HQ",
+  handle: "@filmrecapshq",
+  subscribers: 412_000,
+  views: 96_400_000,
+  videoCount: 812,
+  publishedAt: "2018-05-14T00:00:00Z",
+  thumbnail: "",
+};
+
+const enB: YtChannel = {
+  id: "UCen0002",
+  title: "Ending Explained",
+  handle: "@endingexplained",
+  subscribers: 68_500,
+  views: 21_300_000,
+  videoCount: 430,
+  publishedAt: "2020-11-02T00:00:00Z",
+  thumbnail: "",
+};
+
+channels.push(enA, enB);
+
+/** The Latin results for "The Gorge 2025 recap": long-form and Shorts, biggest first. */
+function gorgeEnglish(): YtVideo[] {
+  return [
+    v("gorge01", "The Gorge 2025 Recap | Full Movie Explained in 18 Minutes", enA, 34, 2_840_000, {
+      durationSec: 1080,
+      tags: ["the gorge", "movie recap", "ending explained", "2025"],
+      description: "The Gorge (2025) full recap and ending explained.\n\n#TheGorge #MovieRecap",
+    }),
+    v("gorge02", "The Gorge Ending Explained: What Is Really Down There?", enB, 29, 1_190_000, {
+      durationSec: 845,
+      tags: ["the gorge", "ending explained", "theory"],
+      description: "The Gorge 2025 ending, explained scene by scene.\n\n#TheGorge #EndingExplained",
+    }),
+    v("gorge03", "THE GORGE 2025 Recap in 60 Seconds", enA, 12, 940_000, {
+      durationSec: 59,
+      tags: ["the gorge", "shorts", "movie recap"],
+      description: "The whole film in one minute.\n\n#Shorts #TheGorge",
+    }),
+    v("gorge04", "The Gorge 2025 Review: Anya Taylor-Joy and Miles Teller Carry It", enB, 41, 386_000, {
+      durationSec: 712,
+      tags: ["the gorge", "review", "anya taylor-joy"],
+      description: "A spoiler-free review of The Gorge (2025).\n\n#TheGorge #Review",
+    }),
+    v("gorge05", "The Gorge | Every Clue You Missed in the First 20 Minutes", enA, 8, 214_000, {
+      durationSec: 933,
+      tags: ["the gorge", "details", "breakdown"],
+      description: "Small details in The Gorge 2025 that set up the ending.\n\n#TheGorge",
+    }),
+    v("gorge06", "The Gorge 2025: The Ending Nobody Expected", enB, 5, 96_000, {
+      durationSec: 61,
+      tags: ["the gorge", "shorts", "ending"],
+      description: "Sixty seconds on the ending of The Gorge.\n\n#Shorts #TheGorge",
+    }),
+  ];
+}
+
+/**
+ * Arabic-titled results about the same film, the way Arabic channels actually title them:
+ * the film's name in Arabic, or the Latin name kept inside an Arabic sentence. A Latin
+ * search must show these apart from its own results, not instead of them.
+ */
+function gorgeArabic(): YtVideo[] {
+  return [
+    v("gorgear01", "ملخص فيلم The Gorge 2025 | الشرخ اللي تحت الأرض", c2, 31, 1_640_000, {
+      durationSec: 1020,
+      tags: ["ملخص فيلم", "The Gorge", "شرح نهاية", "افلام اجنبي"],
+      description: "ملخص كامل لفيلم The Gorge 2025 مع شرح النهاية.\n\n#ملخص_فيلم #افلام_اجنبي",
+    }),
+    v("gorgear02", "شرح نهاية فيلم ذا جورج | إيه اللي في القاع", c1, 22, 512_000, {
+      durationSec: 780,
+      tags: ["شرح نهاية", "ذا جورج", "تحليل فيلم"],
+      description: "تحليل نهاية فيلم ذا جورج بالتفصيل.\n\n#شرح_النهاية #تحليل_فيلم",
+    }),
+    v("gorgear03", "ملخص فيلم ذا جورج في دقيقة", c4, 15, 268_000, {
+      durationSec: 57,
+      tags: ["شورت", "ملخص فيلم", "ذا جورج"],
+      description: "الفيلم كله في دقيقة.\n\n#شورت #ملخص_فيلم",
+    }),
+  ];
+}
+
 const c1 = channels[1];
 const c2 = channels[2];
 const c3 = channels[3];
@@ -231,6 +327,12 @@ export function search(q: string): YtVideo[] {
     title: "Résumé du film The Mist | explication de la fin",
     views: 840000,
   };
+  // A Latin query has to be able to come back with Latin titles. "The Gorge 2025 recap" is
+  // the search he reported: it returned Arabic recaps and counted the English ones as
+  // removed. Mock mode now answers it the way YouTube does, in the query's own language.
+  if (/gorge/i.test(q)) {
+    return /[\u0600-\u06FF]/.test(q) ? [...gorgeArabic(), ...gorgeEnglish()] : [...gorgeEnglish(), ...gorgeArabic()];
+  }
   if (q && !q.toLowerCase().includes("substance")) {
     const first = videos[0];
     return [
