@@ -18,6 +18,7 @@ import { AddToPipeline } from "@/components/vidiq/add-to-pipeline";
 import type { ArchiveHit } from "@/lib/archive";
 import type { FilmTopResult, FilmTopRow } from "@/lib/film-top";
 import { buildFilmTopExport, filmExportFileName, filmTopExportText } from "@/lib/film-top-export";
+import { buildKeywordExport, keywordExportFileName, keywordExportText } from "@/lib/keyword-export";
 import type { FilmField } from "@/lib/film-match";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtCompact, fmtNumber } from "@/lib/format";
@@ -325,8 +326,8 @@ function KeywordAnalysis({
           ) : null}
 
           <ResultsTabs
+            analysis={analysis}
             videos={shown}
-            kindSource={analysis.kindSource}
             cover={cover}
             unknown={archiveUnknown}
             freshOnly={freshOnly}
@@ -477,21 +478,25 @@ function TagPanel({
   );
 }
 
+/** How many rows the screen draws per list. The download is not cut to it. */
+const RESULT_PAGE = 20;
+
 /** One ranking video: thumbnail, numbers, tags, hashtags, topics and copy buttons. */
 /**
  * Long-form and Shorts as two separate lists. Each tab carries its own count and its own
  * totals, and the list under it holds only that kind, so nothing is mixed.
  */
 function ResultsTabs({
+  analysis,
   videos,
-  kindSource,
   cover,
   unknown,
   freshOnly,
   onShowAll,
 }: {
+  /** The whole answer, which the download carries. `videos` is the part the screen draws. */
+  analysis: KeywordAnalysis;
   videos: KeywordVideo[];
-  kindSource: "youtube" | "duration";
   cover: (title: string, tags?: string[]) => ArchiveHit | null;
   unknown: boolean;
   freshOnly: boolean;
@@ -518,23 +523,77 @@ function ResultsTabs({
       d: fmtCompact(median(rows.map((v) => v.viewsPerDay)), lang),
     });
 
+  /**
+   * The whole answer as one file: the query, the numbers above, the language tally, the search
+   * scores when the route computed them, the tags and hashtags, and every result the search
+   * returned with every field the app holds. The screen draws twenty rows per tab and keeps the
+   * other languages behind a toggle, so the file is the only place where all of it sits together.
+   */
+  function downloadJson() {
+    // The same split the export makes, so the note inside the file and its rows agree.
+    const longs = analysis.videos.filter((v) => v.kind !== "short").length;
+    const shorts = analysis.videos.length - longs;
+    const payload = buildKeywordExport(analysis, {
+      summaryLines: [
+        `${analysis.results} ${t("kw.results")}`,
+        t("kw.lang.showing", {
+          n: fmtNumber(analysis.language.matched, lang),
+          m: fmtNumber(analysis.results, lang),
+        }),
+      ],
+      notes: [
+        t("kw.exportNoteFrom", { n: fmtNumber(analysis.results, lang) }),
+        t("kw.exportNoteRows", {
+          rows: fmtNumber(analysis.videos.length, lang),
+          long: fmtNumber(longs, lang),
+          short: fmtNumber(shorts, lang),
+        }),
+        t("kw.exportNoteAll", { shown: fmtNumber(RESULT_PAGE, lang) }),
+      ],
+    });
+    const blob = new Blob([keywordExportText(payload)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = keywordExportFileName(analysis.query);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // The browser reads the blob after the click returns: revoking in the same tick can cut it off.
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <Tabs value={tab} onValueChange={(v) => setTab(v === "short" ? "short" : "long")}>
-          <TabsList>
-            <TabsTrigger value="long">
-              {t("kw.tabLong")} ({fmtNumber(longs.length, lang)})
-            </TabsTrigger>
-            <TabsTrigger value="short">
-              {t("kw.tabShorts")} ({fmtNumber(shorts.length, lang)})
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div className="flex flex-wrap items-center gap-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v === "short" ? "short" : "long")}>
+            <TabsList>
+              <TabsTrigger value="long">
+                {t("kw.tabLong")} ({fmtNumber(longs.length, lang)})
+              </TabsTrigger>
+              <TabsTrigger value="short">
+                {t("kw.tabShorts")} ({fmtNumber(shorts.length, lang)})
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {/* Sits with the two lists it exports: one file with both of them, every field. */}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={downloadJson}
+            title={t("kw.exportTitle")}
+            aria-label={t("kw.exportTitle")}
+          >
+            <Download className="size-3.5" />
+            {t("kw.export")}
+          </Button>
+        </div>
         <p className="text-muted-foreground text-[11px] font-semibold">{totals(list)}</p>
       </div>
 
-      {kindSource === "duration" ? <HonestNote textKey="kw.kindByDuration" /> : null}
+      {analysis.kindSource === "duration" ? <HonestNote textKey="kw.kindByDuration" /> : null}
 
       {freshOnly && covered > 0 ? (
         <p className="text-muted-foreground bg-muted/60 rounded-lg px-3 py-2 text-[11px] font-semibold">
@@ -544,7 +603,7 @@ function ResultsTabs({
 
       {list.length ? (
         <div className="space-y-3">
-          {list.slice(0, 20).map((video) => (
+          {list.slice(0, RESULT_PAGE).map((video) => (
             <ResultCard key={video.id} video={video} hit={hits.get(video.id) ?? null} unknown={unknown} />
           ))}
         </div>

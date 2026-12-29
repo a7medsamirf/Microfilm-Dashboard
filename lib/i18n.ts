@@ -682,6 +682,11 @@ const ar = {
   "kw.film.exportNoteRows": "الملف فيه {rows} صف: {long} فيديو طويل و{short} شورت.",
   "kw.film.exportNoteAll": "وده كل اللي البحث لقاه عن الفيلم.",
   "kw.film.exportNoteTop": "البحث لقى {found} فيديو عن الفيلم، والشاشة بتعرض أعلى {top} في كل نوع.",
+  "kw.export": "تحميل JSON",
+  "kw.exportTitle": "نزّل نتيجة البحث كلها ملف JSON: الطويل والشورت وكل البيانات",
+  "kw.exportNoteFrom": "الأرقام كلها محسوبة من {n} فيديو رجّعهم بحث يوتيوب للكلمة دي: الوسيط من مشاهداتهم، والطلب من سرعة جمعهم للمشاهدات، والمنافسة من حجم القنوات اللي بتظهر في النتايج ونسبة الفيديوهات الجديدة فيها.",
+  "kw.exportNoteRows": "الملف فيه {rows} صف: {long} فيديو طويل و{short} شورت، وكل صف فيه كل اللي الشاشة عارفه عن الفيديو.",
+  "kw.exportNoteAll": "ودي كل النتايج اللي البحث رجّعها للكلمة، من غير ما نزوّد ولا نشيل حاجة. الشاشة بتعرض أول {shown} في كل تاب، ونتايج لغتك بس لحد ما تطلب الباقي، والملف فيه الكل.",
 };
 
 export type Dict = typeof ar;
@@ -1368,6 +1373,11 @@ const en: Record<keyof Dict, string> = {
   "kw.film.exportNoteRows": "The file holds {rows} rows: {long} long-form videos and {short} Shorts.",
   "kw.film.exportNoteAll": "That is everything the search found about the film.",
   "kw.film.exportNoteTop": "The search found {found} videos about the film, and the screen shows the top {top} of each.",
+  "kw.export": "Download JSON",
+  "kw.exportTitle": "Download the whole answer as a JSON file: long-form, Shorts and every field",
+  "kw.exportNoteFrom": "Every number here is computed from the {n} videos YouTube's search returned for this keyword: the median from their views, demand from how fast they collect views, and competition from the size of the channels that rank and how fresh the results are.",
+  "kw.exportNoteRows": "The file holds {rows} rows: {long} long-form videos and {short} Shorts, and every row carries everything the screen knows about that video.",
+  "kw.exportNoteAll": "That is every result the search returned for the keyword, with nothing added and nothing dropped. The screen draws the first {shown} of each list, and only your own language until you ask for the rest; the file has all of it.",
 };
 
 export const dictionaries: Record<Lang, Dict> = { ar, en };
