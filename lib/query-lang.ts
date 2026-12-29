@@ -35,15 +35,26 @@ export function scriptCount(text: string): { arabic: number; latin: number } {
  * The language he typed in.
  *
  * An Arabic query with a Latin film name in it ("ملخص فيلم The Gorge") is still an Arabic
- * search: the Arabic words around the name are what frame it. Arabic therefore wins unless
- * Latin letters clearly outnumber it (twice as many), which is what an English sentence
- * with one Arabic word in it looks like.
+ * search: the Arabic words around the name are what frame it. Arabic wins as soon as the
+ * query holds one Arabic word, whatever the Latin name after it is made of.
  */
 export function queryLang(query: string): QueryLang {
   const { arabic, latin } = scriptCount(query);
   if (arabic === 0 && latin === 0) return "none";
-  if (arabic >= 3 && arabic * 2 >= latin) return "ar";
+  /* One Arabic word is enough. Counting letters let a film's Latin name outvote the Arabic
+     words around it: "ملخص فيلم Furiosa: A Mad Max Saga" carries eight Arabic letters and
+     nineteen Latin ones, so the query was read as English and the Arabic results were
+     pushed into a side block. The words he typed decide the language, not the length of
+     the title he pasted after them. */
+  if (arabicWords(query) > 0) return "ar";
   return "latin";
+}
+
+/** How many words of the query carry at least two Arabic letters. */
+export function arabicWords(query: string): number {
+  return (query ?? "")
+    .split(/\s+/)
+    .filter((word) => (word.match(ARABIC_CHARS) ?? []).length >= 2).length;
 }
 
 /**

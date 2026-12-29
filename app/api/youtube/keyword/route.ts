@@ -6,6 +6,8 @@ import {
   type OwnKeywordMatch,
 } from "@/lib/vidiq";
 import { inQueryLang } from "@/lib/query-lang";
+import { filmKeys } from "@/lib/archive";
+import { FILM_REGION } from "@/lib/film-top";
 import { searchScore } from "@/lib/search-score";
 import { classifyVideos } from "@/lib/video-kind";
 import {
@@ -48,6 +50,29 @@ export interface KeywordResponse {
   savedAt?: string;
   ttlHours?: number;
   persistent?: boolean;
+}
+
+/**
+ * How far back a keyword search looks.
+ *
+ * Six months is the right window for "what is working now": the score reads views per hour
+ * since publish, and a video from two years ago makes that number meaningless. A query that
+ * names a film is a different question. The recaps of a 2024 film were published in 2024, so
+ * a six-month window returns only the clip channels that re-uploaded something last week,
+ * and he ends up comparing himself to the wrong channels. When the query carries a film name
+ * or a year, the window opens to cover the film's whole life instead.
+ */
+const DEFAULT_WINDOW_DAYS = 180;
+const FILM_WINDOW_DAYS = 3650;
+
+export function windowDaysFor(q: string): number {
+  const year = Number((q.match(/(?:19|20)\d{2}/) ?? [])[0]);
+  if (Number.isFinite(year) && year >= 1950 && year <= 2035) {
+    const since = Math.ceil((Date.now() - Date.UTC(year, 0, 1)) / 86400_000) + 365;
+    return Math.max(DEFAULT_WINDOW_DAYS, Math.min(FILM_WINDOW_DAYS, since));
+  }
+  if (filmKeys(q).length > 0) return FILM_WINDOW_DAYS;
+  return DEFAULT_WINDOW_DAYS;
 }
 
 async function ownFallback(q: string): Promise<OwnKeywordMatch | null> {
@@ -105,10 +130,13 @@ export async function GET(req: NextRequest) {
   }
 
   const { videos, error } = await searchVideosDetailed(q, {
-    days: 180,
+    days: windowDaysFor(q),
     order: "relevance",
     max: 25,
     revalidate: CACHE_TTL_SECONDS,
+    /* Ranked for his own market. Without a region the pool is whatever the server's IP
+       ranks, and a datacenter abroad answers an Arabic search with English videos. */
+    region: FILM_REGION,
   });
   if (error) {
     const own = await ownFallback(q);
